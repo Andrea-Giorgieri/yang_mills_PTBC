@@ -86,22 +86,25 @@ static inline void equal_Su2(Su2 *restrict A, Su2 const *const restrict B)
 
 
 // A=B^{dag}
+// equal_dag_Su2 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void equal_dag_Su2(Su2 *restrict A, Su2 const *const restrict B)
+static inline void equal_dag_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] = B[0];
+	A[1 * sa] = -B[1 * sb];
+	A[2 * sa] = -B[2 * sb];
+	A[3 * sa] = -B[3 * sb];
+	}
 
-	A->comp[0] = B->comp[0];
-	A->comp[1] = -B->comp[1];
-	A->comp[2] = -B->comp[2];
-	A->comp[3] = -B->comp[3];
+
+ACC_ROUTINE_SEQ
+static inline void equal_dag_Su2(Su2 *restrict A, Su2 const *const restrict B)
+	{
+	equal_dag_Su2_s(A->comp, 1, B->comp, 1);
 	}
 
 
@@ -148,42 +151,48 @@ static inline void plus_equal_dag_Su2(Su2 *restrict A, Su2 const *const restrict
 
 
 // A-=B
+// minus_equal_Su2 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void minus_equal_Su2(Su2 *restrict A, Su2 const *const restrict B)
+static inline void minus_equal_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] -= B[0];
+	A[1 * sa] -= B[1 * sb];
+	A[2 * sa] -= B[2 * sb];
+	A[3 * sa] -= B[3 * sb];
+	}
 
-	A->comp[0] -= B->comp[0];
-	A->comp[1] -= B->comp[1];
-	A->comp[2] -= B->comp[2];
-	A->comp[3] -= B->comp[3];
+
+ACC_ROUTINE_SEQ
+static inline void minus_equal_Su2(Su2 *restrict A, Su2 const *const restrict B)
+	{
+	minus_equal_Su2_s(A->comp, 1, B->comp, 1);
 	}
 
 
 // A-=(r*B)
+// minus_equal_times_real_Su2 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void minus_equal_times_real_Su2(Su2 *restrict A, Su2 const *const restrict B, double const r)
+static inline void minus_equal_times_real_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb, double const r)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] -= r * B[0];
+	A[1 * sa] -= r * B[1 * sb];
+	A[2 * sa] -= r * B[2 * sb];
+	A[3 * sa] -= r * B[3 * sb];
+	}
 
-	A->comp[0] -= r * B->comp[0];
-	A->comp[1] -= r * B->comp[1];
-	A->comp[2] -= r * B->comp[2];
-	A->comp[3] -= r * B->comp[3];
+
+ACC_ROUTINE_SEQ
+static inline void minus_equal_times_real_Su2(Su2 *restrict A, Su2 const *const restrict B, double const r)
+	{
+	minus_equal_times_real_Su2_s(A->comp, 1, B->comp, 1, r);
 	}
 
 
@@ -244,58 +253,65 @@ static inline void times_equal_complex_Su2(Su2 *restrict A, double complex const
 
 
 // A*=B
+// times_equal_Su2 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_equal_Su2(Su2 *restrict A, Su2 const *const restrict B)
+static inline void times_equal_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	register double const a0 = A[0];
+	register double const a1 = A[1 * sa];
+	register double const a2 = A[2 * sa];
+	register double const a3 = A[3 * sa];
 
-	register double const a0 = A->comp[0];
-	register double const a1 = A->comp[1];
-	register double const a2 = A->comp[2];
-	register double const a3 = A->comp[3];
+	A[0] = a0 * B[0] - a1 * B[1 * sb] - a2 * B[2 * sb] - a3 * B[3 * sb];
+	A[1 * sa] = a0 * B[1 * sb] + a1 * B[0] - a2 * B[3 * sb] + a3 * B[2 * sb];
+	A[2 * sa] = a0 * B[2 * sb] + a2 * B[0] + a1 * B[3 * sb] - a3 * B[1 * sb];
+	A[3 * sa] = a0 * B[3 * sb] + a3 * B[0] - a1 * B[2 * sb] + a2 * B[1 * sb];
+	}
 
-	A->comp[0] = a0 * B->comp[0] - a1 * B->comp[1] - a2 * B->comp[2] - a3 * B->comp[3];
-	A->comp[1] = a0 * B->comp[1] + a1 * B->comp[0] - a2 * B->comp[3] + a3 * B->comp[2];
-	A->comp[2] = a0 * B->comp[2] + a2 * B->comp[0] + a1 * B->comp[3] - a3 * B->comp[1];
-	A->comp[3] = a0 * B->comp[3] + a3 * B->comp[0] - a1 * B->comp[2] + a2 * B->comp[1];
+
+ACC_ROUTINE_SEQ
+static inline void times_equal_Su2(Su2 *restrict A, Su2 const *const restrict B)
+	{
+	times_equal_Su2_s(A->comp, 1, B->comp, 1);
 	}
 
 
 // A*=B^{dag}
+// times_equal_dag_Su2 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_equal_dag_Su2(Su2 *restrict A, Su2 const *const restrict B)
+static inline void times_equal_dag_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	register double const a0 = A[0];
+	register double const a1 = A[1 * sa];
+	register double const a2 = A[2 * sa];
+	register double const a3 = A[3 * sa];
 
-	register double const a0 = A->comp[0];
-	register double const a1 = A->comp[1];
-	register double const a2 = A->comp[2];
-	register double const a3 = A->comp[3];
+	A[0] = a0 * B[0] + a1 * B[1 * sb] + a2 * B[2 * sb] + a3 * B[3 * sb];
+	A[1 * sa] = -a0 * B[1 * sb] + a1 * B[0] + a2 * B[3 * sb] - a3 * B[2 * sb];
+	A[2 * sa] = -a0 * B[2 * sb] + a2 * B[0] - a1 * B[3 * sb] + a3 * B[1 * sb];
+	A[3 * sa] = -a0 * B[3 * sb] + a3 * B[0] + a1 * B[2 * sb] - a2 * B[1 * sb];
+	}
 
-	A->comp[0] = a0 * B->comp[0] + a1 * B->comp[1] + a2 * B->comp[2] + a3 * B->comp[3];
-	A->comp[1] = -a0 * B->comp[1] + a1 * B->comp[0] + a2 * B->comp[3] - a3 * B->comp[2];
-	A->comp[2] = -a0 * B->comp[2] + a2 * B->comp[0] - a1 * B->comp[3] + a3 * B->comp[1];
-	A->comp[3] = -a0 * B->comp[3] + a3 * B->comp[0] + a1 * B->comp[2] - a2 * B->comp[1];
+
+ACC_ROUTINE_SEQ
+static inline void times_equal_dag_Su2(Su2 *restrict A, Su2 const *const restrict B)
+	{
+	times_equal_dag_Su2_s(A->comp, 1, B->comp, 1);
 	}
 
 
 // A=B*C
+// times_Su2 with strided operands: element k of A, B, C at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_Su2(Su2 *restrict A, Su2 const *const restrict B, Su2 const *const restrict C)
+static inline void times_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb, double const *restrict C, long const sc)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
@@ -303,22 +319,24 @@ static inline void times_Su2(Su2 *restrict A, Su2 const *const restrict B, Su2 c
 	ASSERT_DEV(B != C, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] = B[0] * C[0] - B[1 * sb] * C[1 * sc] - B[2 * sb] * C[2 * sc] - B[3 * sb] * C[3 * sc];
+	A[1 * sa] = B[0] * C[1 * sc] + B[1 * sb] * C[0] - B[2 * sb] * C[3 * sc] + B[3 * sb] * C[2 * sc];
+	A[2 * sa] = B[0] * C[2 * sc] + B[2 * sb] * C[0] + B[1 * sb] * C[3 * sc] - B[3 * sb] * C[1 * sc];
+	A[3 * sa] = B[0] * C[3 * sc] + B[3 * sb] * C[0] - B[1 * sb] * C[2 * sc] + B[2 * sb] * C[1 * sc];
+	}
 
-	A->comp[0] = B->comp[0] * C->comp[0] - B->comp[1] * C->comp[1] - B->comp[2] * C->comp[2] - B->comp[3] * C->comp[3];
-	A->comp[1] = B->comp[0] * C->comp[1] + B->comp[1] * C->comp[0] - B->comp[2] * C->comp[3] + B->comp[3] * C->comp[2];
-	A->comp[2] = B->comp[0] * C->comp[2] + B->comp[2] * C->comp[0] + B->comp[1] * C->comp[3] - B->comp[3] * C->comp[1];
-	A->comp[3] = B->comp[0] * C->comp[3] + B->comp[3] * C->comp[0] - B->comp[1] * C->comp[2] + B->comp[2] * C->comp[1];
+
+ACC_ROUTINE_SEQ
+static inline void times_Su2(Su2 *restrict A, Su2 const *const restrict B, Su2 const *const restrict C)
+	{
+	times_Su2_s(A->comp, 1, B->comp, 1, C->comp, 1);
 	}
 
 
 // A=B^{dag}*C
+// times_dag1_Su2 with strided operands: element k of A, B, C at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_dag1_Su2(Su2 *restrict A, Su2 const *const restrict B, Su2 const *const restrict C)
+static inline void times_dag1_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb, double const *restrict C, long const sc)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
@@ -326,22 +344,24 @@ static inline void times_dag1_Su2(Su2 *restrict A, Su2 const *const restrict B, 
 	ASSERT_DEV(B != C, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] = B[0] * C[0] + B[1 * sb] * C[1 * sc] + B[2 * sb] * C[2 * sc] + B[3 * sb] * C[3 * sc];
+	A[1 * sa] = B[0] * C[1 * sc] - B[1 * sb] * C[0] + B[2 * sb] * C[3 * sc] - B[3 * sb] * C[2 * sc];
+	A[2 * sa] = B[0] * C[2 * sc] - B[2 * sb] * C[0] - B[1 * sb] * C[3 * sc] + B[3 * sb] * C[1 * sc];
+	A[3 * sa] = B[0] * C[3 * sc] - B[3 * sb] * C[0] + B[1 * sb] * C[2 * sc] - B[2 * sb] * C[1 * sc];
+	}
 
-	A->comp[0] = B->comp[0] * C->comp[0] + B->comp[1] * C->comp[1] + B->comp[2] * C->comp[2] + B->comp[3] * C->comp[3];
-	A->comp[1] = B->comp[0] * C->comp[1] - B->comp[1] * C->comp[0] + B->comp[2] * C->comp[3] - B->comp[3] * C->comp[2];
-	A->comp[2] = B->comp[0] * C->comp[2] - B->comp[2] * C->comp[0] - B->comp[1] * C->comp[3] + B->comp[3] * C->comp[1];
-	A->comp[3] = B->comp[0] * C->comp[3] - B->comp[3] * C->comp[0] + B->comp[1] * C->comp[2] - B->comp[2] * C->comp[1];
+
+ACC_ROUTINE_SEQ
+static inline void times_dag1_Su2(Su2 *restrict A, Su2 const *const restrict B, Su2 const *const restrict C)
+	{
+	times_dag1_Su2_s(A->comp, 1, B->comp, 1, C->comp, 1);
 	}
 
 
 // A=B*C^{dag}
+// times_dag2_Su2 with strided operands: element k of A, B, C at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_dag2_Su2(Su2 *restrict A, Su2 const *const restrict B, Su2 const *const restrict C)
+static inline void times_dag2_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb, double const *restrict C, long const sc)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
@@ -349,22 +369,24 @@ static inline void times_dag2_Su2(Su2 *restrict A, Su2 const *const restrict B, 
 	ASSERT_DEV(B != C, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] = B[0] * C[0] + B[1 * sb] * C[1 * sc] + B[2 * sb] * C[2 * sc] + B[3 * sb] * C[3 * sc];
+	A[1 * sa] = -B[0] * C[1 * sc] + B[1 * sb] * C[0] + B[2 * sb] * C[3 * sc] - B[3 * sb] * C[2 * sc];
+	A[2 * sa] = -B[0] * C[2 * sc] + B[2 * sb] * C[0] - B[1 * sb] * C[3 * sc] + B[3 * sb] * C[1 * sc];
+	A[3 * sa] = -B[0] * C[3 * sc] + B[3 * sb] * C[0] + B[1 * sb] * C[2 * sc] - B[2 * sb] * C[1 * sc];
+	}
 
-	A->comp[0] = B->comp[0] * C->comp[0] + B->comp[1] * C->comp[1] + B->comp[2] * C->comp[2] + B->comp[3] * C->comp[3];
-	A->comp[1] = -B->comp[0] * C->comp[1] + B->comp[1] * C->comp[0] + B->comp[2] * C->comp[3] - B->comp[3] * C->comp[2];
-	A->comp[2] = -B->comp[0] * C->comp[2] + B->comp[2] * C->comp[0] - B->comp[1] * C->comp[3] + B->comp[3] * C->comp[1];
-	A->comp[3] = -B->comp[0] * C->comp[3] + B->comp[3] * C->comp[0] + B->comp[1] * C->comp[2] - B->comp[2] * C->comp[1];
+
+ACC_ROUTINE_SEQ
+static inline void times_dag2_Su2(Su2 *restrict A, Su2 const *const restrict B, Su2 const *const restrict C)
+	{
+	times_dag2_Su2_s(A->comp, 1, B->comp, 1, C->comp, 1);
 	}
 
 
 // A=B^{dag}*C^{dag}
+// times_dag12_Su2 with strided operands: element k of A, B, C at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_dag12_Su2(Su2 *restrict A, Su2 const *const restrict B, Su2 const *const restrict C)
+static inline void times_dag12_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb, double const *restrict C, long const sc)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
@@ -372,42 +394,65 @@ static inline void times_dag12_Su2(Su2 *restrict A, Su2 const *const restrict B,
 	ASSERT_DEV(B != C, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] = B[0] * C[0] - B[1 * sb] * C[1 * sc] - B[2 * sb] * C[2 * sc] - B[3 * sb] * C[3 * sc];
+	A[1 * sa] = -B[0] * C[1 * sc] - B[1 * sb] * C[0] - B[2 * sb] * C[3 * sc] + B[3 * sb] * C[2 * sc];
+	A[2 * sa] = -B[0] * C[2 * sc] - B[2 * sb] * C[0] + B[1 * sb] * C[3 * sc] - B[3 * sb] * C[1 * sc];
+	A[3 * sa] = -B[0] * C[3 * sc] - B[3 * sb] * C[0] - B[1 * sb] * C[2 * sc] + B[2 * sb] * C[1 * sc];
+	}
 
-	A->comp[0] = B->comp[0] * C->comp[0] - B->comp[1] * C->comp[1] - B->comp[2] * C->comp[2] - B->comp[3] * C->comp[3];
-	A->comp[1] = -B->comp[0] * C->comp[1] - B->comp[1] * C->comp[0] - B->comp[2] * C->comp[3] + B->comp[3] * C->comp[2];
-	A->comp[2] = -B->comp[0] * C->comp[2] - B->comp[2] * C->comp[0] + B->comp[1] * C->comp[3] - B->comp[3] * C->comp[1];
-	A->comp[3] = -B->comp[0] * C->comp[3] - B->comp[3] * C->comp[0] - B->comp[1] * C->comp[2] + B->comp[2] * C->comp[1];
+
+ACC_ROUTINE_SEQ
+static inline void times_dag12_Su2(Su2 *restrict A, Su2 const *const restrict B, Su2 const *const restrict C)
+	{
+	times_dag12_Su2_s(A->comp, 1, B->comp, 1, C->comp, 1);
 	}
 
 
 // fused products for the staples (generic interface of gauge_group.h; for SU(2) just the sequence of functions)
 
 // A+=r*(B*C^{dag})
+// plus_equal_times_dag2_complex_Su2 with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void plus_equal_times_dag2_complex_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb, double const *restrict C, long const sc, double complex const r)
+	{
+	Su2 aux;
+	times_dag2_Su2_s(aux.comp, 1, B, sb, C, sc);
+	times_equal_complex_Su2(&aux, r);
+	A[0] += aux.comp[0]; // plus_equal_Su2
+	A[1 * sa] += aux.comp[1];
+	A[2 * sa] += aux.comp[2];
+	A[3 * sa] += aux.comp[3];
+	}
+
+
 ACC_ROUTINE_SEQ
 static inline void plus_equal_times_dag2_complex_Su2(Su2 *restrict A, Su2 const *const restrict B,
                                                      Su2 const *const restrict C, double complex const r)
 	{
-	Su2 aux;
-	times_dag2_Su2(&aux, B, C);
-	times_equal_complex_Su2(&aux, r);
-	plus_equal_Su2(A, &aux);
+	plus_equal_times_dag2_complex_Su2_s(A->comp, 1, B->comp, 1, C->comp, 1, r);
 	}
 
 
 // A+=r*(B*C)
+// plus_equal_times_complex_Su2 with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void plus_equal_times_complex_Su2_s(double *restrict A, long const sa, double const *restrict B, long const sb, double const *restrict C, long const sc, double complex const r)
+	{
+	Su2 aux;
+	times_Su2_s(aux.comp, 1, B, sb, C, sc);
+	times_equal_complex_Su2(&aux, r);
+	A[0] += aux.comp[0]; // plus_equal_Su2
+	A[1 * sa] += aux.comp[1];
+	A[2 * sa] += aux.comp[2];
+	A[3 * sa] += aux.comp[3];
+	}
+
+
 ACC_ROUTINE_SEQ
 static inline void plus_equal_times_complex_Su2(Su2 *restrict A, Su2 const *const restrict B,
                                                 Su2 const *const restrict C, double complex const r)
 	{
-	Su2 aux;
-	times_Su2(&aux, B, C);
-	times_equal_complex_Su2(&aux, r);
-	plus_equal_Su2(A, &aux);
+	plus_equal_times_complex_Su2_s(A->comp, 1, B->comp, 1, C->comp, 1, r);
 	}
 
 
@@ -571,14 +616,18 @@ static inline double sqrtdet_Su2(Su2 const *const restrict A)
 
 
 // l2 norm
+// norm_Su2 with strided operands: element k of A at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline double norm_Su2_s(double const *restrict A, long const sa)
+	{
+	return sqrt(A[0] * A[0] + A[1 * sa] * A[1 * sa] + A[2 * sa] * A[2 * sa] + A[3 * sa] * A[3 * sa]); // sqrtdet_Su2
+	}
+
+
 ACC_ROUTINE_SEQ
 static inline double norm_Su2(Su2 const *const restrict A)
 	{
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	#endif
-
-	return sqrtdet_Su2(A);
+	return norm_Su2_s(A->comp, 1);
 	}
 
 

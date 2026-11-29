@@ -24,27 +24,27 @@
 #include "../include/tens_prod.h"
 
 
-// lattice[volume][STDIM] and its copy, each one a contiguous block
+// lattice and its copy (storage of include/link_layout.h)
 void allocate_lattice_with_copy(Gauge_Conf *GC, GParam const *const param)
 	{
-	allocate_array_GAUGE_GROUP_2d(&(GC->lattice), param->d_volume, STDIM, __FILE__, __LINE__);
-	allocate_array_GAUGE_GROUP_2d(&(GC->lattice_copy), param->d_volume, STDIM, __FILE__, __LINE__);
+	allocate_lattice(&(GC->lattice), param, __FILE__, __LINE__);
+	allocate_lattice(&(GC->lattice_copy), param, __FILE__, __LINE__);
 	}
 
 
-// lattice_cold[volume][STDIM] and its copy, each one a contiguous block
+// lattice_cold and its copy (storage of include/link_layout.h)
 void allocate_lattice_cold_with_copy(Gauge_Conf *GC, GParam const *const param)
 	{
-	allocate_array_GAUGE_GROUP_2d(&(GC->lattice_cold), param->d_volume, STDIM, __FILE__, __LINE__);
-	allocate_array_GAUGE_GROUP_2d(&(GC->lattice_copy_cold), param->d_volume, STDIM, __FILE__, __LINE__);
+	allocate_lattice(&(GC->lattice_cold), param, __FILE__, __LINE__);
+	allocate_lattice(&(GC->lattice_copy_cold), param, __FILE__, __LINE__);
 	}
 
 
-// Z[volume][n_planes+1] and its copy, each one a contiguous block
+// Z and its copy (storage of include/link_layout.h)
 void allocate_Z_with_copy(Gauge_Conf *GC, GParam const *const param)
 	{
-	allocate_array_double_complex_2d(&(GC->Z), param->d_volume, param->d_n_planes + 1, __FILE__, __LINE__);
-	allocate_array_double_complex_2d(&(GC->Z_copy), param->d_volume, param->d_n_planes + 1, __FILE__, __LINE__);
+	allocate_Z(&(GC->Z), param, __FILE__, __LINE__);
+	allocate_Z(&(GC->Z_copy), param, __FILE__, __LINE__);
 	}
 
 
@@ -56,42 +56,42 @@ void allocate_clover_array(Gauge_Conf *GC,
 	}
 
 
-void equal_lattice(GAUGE_GROUP *const *const lattice1,
-                   GAUGE_GROUP const *const *const lattice2,
+// lattice1 = lattice2 (all the elements of the storage, padding included)
+void equal_lattice(GAUGE_ELEM *const lattice1,
+                   GAUGE_ELEM const *const lattice2,
                    GParam const *const param)
 	{
+	long const n = lattice_elems(param);
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
+	for(long t = 0; t < n; t++)
 		{
-		long const r = s % (param->d_volume);
-		int const i = (int) ((s - r) / (param->d_volume));
-		equal(&(lattice1[r][i]), &(lattice2[r][i]));
+		lattice1[t] = lattice2[t];
 		}
 	}
 
 
-void equal_equal_lattice(GAUGE_GROUP *const *const lattice1,
-                         GAUGE_GROUP *const *const lattice2,
-                         GAUGE_GROUP const *const *const lattice3,
+// lattice1 = lattice2 = lattice3 (all the elements of the storage, padding included)
+void equal_equal_lattice(GAUGE_ELEM *const lattice1,
+                         GAUGE_ELEM *const lattice2,
+                         GAUGE_ELEM const *const lattice3,
                          GParam const *const param)
 	{
+	long const n = lattice_elems(param);
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
+	for(long t = 0; t < n; t++)
 		{
-		long const r = s % (param->d_volume);
-		int const i = (int) ((s - r) / (param->d_volume));
-		equal(&(lattice1[r][i]), &(lattice3[r][i]));
-		equal(&(lattice2[r][i]), &(lattice3[r][i]));
+		lattice1[t] = lattice3[t];
+		lattice2[t] = lattice3[t];
 		}
 	}
 
 
-double lattice_total_dist(GAUGE_GROUP const *const *const lattice1,
-                          GAUGE_GROUP const *const *const lattice2,
+double lattice_total_dist(GAUGE_ELEM const *const lattice1,
+                          GAUGE_ELEM const *const lattice2,
                           GParam const *const param)
 	{
 	double res = 0.0;
@@ -103,18 +103,19 @@ double lattice_total_dist(GAUGE_GROUP const *const *const lattice1,
 		{
 		long const r = s % (param->d_volume);
 		int const i = (int) ((s - r) / (param->d_volume));
-		GAUGE_GROUP aux;
+		GAUGE_GROUP aux, link2;
 
-		equal(&aux, &(lattice1[r][i]));
-		minus_equal(&aux, &(lattice2[r][i]));
+		load_link(&aux, LINK(lattice1, r, i, param));
+		load_link(&link2, LINK(lattice2, r, i, param));
+		minus_equal(&aux, &link2);
 		res += norm(&aux);
 		}
 	return res / ((double) NCOLOR * (double) NCOLOR);
 	}
 
 
-double lattice_max_dist(GAUGE_GROUP const *const *const lattice1,
-                        GAUGE_GROUP const *const *const lattice2,
+double lattice_max_dist(GAUGE_ELEM const *const lattice1,
+                        GAUGE_ELEM const *const lattice2,
                         GParam const *const param)
 	{
 	double local_res[NTHREADS];
@@ -131,9 +132,10 @@ double lattice_max_dist(GAUGE_GROUP const *const *const lattice1,
 		long const r = s % (param->d_volume);
 		int const i = (int) ((s - r) / (param->d_volume));
 
-		GAUGE_GROUP aux;
-		equal(&aux, &(lattice1[r][i]));
-		minus_equal(&aux, &(lattice2[r][i]));
+		GAUGE_GROUP aux, link2;
+		load_link(&aux, LINK(lattice1, r, i, param));
+		load_link(&link2, LINK(lattice2, r, i, param));
+		minus_equal(&aux, &link2);
 		double const res_aux = norm(&aux);
 
 		#ifdef OPENMP_MODE
@@ -212,8 +214,8 @@ void read_gauge_conf_from_file_with_name(Gauge_Conf *GC, GParam const *const par
 		for(int mu = 0; mu < STDIM; mu++)
 			{
 			read_from_binary_file_bigen(fp, &matrix);
-			equal(&(GC->lattice[si][mu]), &matrix);
-			equal(&(GC->lattice_copy[si][mu]), &matrix);
+			store_link(LINK(GC->lattice, si, mu, param), &matrix);
+			store_link(LINK(GC->lattice_copy, si, mu, param), &matrix);
 			}
 		}
 	fclose(fp);
@@ -268,7 +270,9 @@ void init_gauge_conf_from_file_with_name(Gauge_Conf *GC, GParam const *const par
 				times_equal_real(&aux2, 0.001);
 				plus_equal(&aux2, &aux1);
 				unitarize(&aux2);
-				equal_dag(&(GC->lattice[r][j]), &aux2);
+				GAUGE_GROUP link;
+				equal_dag(&link, &aux2);
+				store_link(LINK(GC->lattice, r, j, param), &link);
 				}
 			}
 		}
@@ -280,7 +284,7 @@ void init_gauge_conf_from_file_with_name(Gauge_Conf *GC, GParam const *const par
 			for(int j = 0; j < STDIM; j++)
 				{
 				rand_matrix(&aux1, rng_host());
-				equal(&(GC->lattice[r][j]), &aux1);
+				store_link(LINK(GC->lattice, r, j, param), &aux1);
 				}
 			}
 		}
@@ -353,19 +357,21 @@ void init_gauge_conf_from_file_with_name(Gauge_Conf *GC, GParam const *const par
 			{
 			int cartcoord[STDIM];
 			si_to_cart(cartcoord, r, param);
+			GAUGE_GROUP identity;
+			one(&identity);
 			for(int i = 0; i < STDIM; i++)
 				{
-				one(&(GC->lattice[r][i]));
+				store_link(LINK(GC->lattice, r, i, param), &identity);
 				}
 			if(twisted_bc == 1)
 				{
 				if(cartcoord[mu] == 0)
 					{
-					equal(&(GC->lattice[r][mu]), &Pmatrix);
+					store_link(LINK(GC->lattice, r, mu, param), &Pmatrix);
 					}
 				if(cartcoord[nu] == 0)
 					{
-					equal(&(GC->lattice[r][nu]), &Qmatrix);
+					store_link(LINK(GC->lattice, r, nu, param), &Qmatrix);
 					}
 				}
 			}
@@ -374,7 +380,7 @@ void init_gauge_conf_from_file_with_name(Gauge_Conf *GC, GParam const *const par
 		{
 		REQUIRE(0, "invalid value of d_start parameter: %d", param->d_start);
 		}
-	equal_lattice(GC->lattice_copy, (GAUGE_GROUP const * const *) GC->lattice, param);
+	equal_lattice(GC->lattice_copy, GC->lattice, param);
 	}
 
 
@@ -471,33 +477,33 @@ void initialize_Z_with_copy(Gauge_Conf *GC, GParam const *const param, int const
 
 				// initialize to 1, 0, 1/2 if pbc, obc(temporal), obc(spatial) respectively,
 				// then multiply by twist phase
-				GC->Z[r][si_ij] = 1.0 + I * 0.0;
+				ZF(GC->Z, r, si_ij, param) = 1.0 + I * 0.0;
 				if(i == param->d_obc_dir || j == param->d_obc_dir)
 					{
 					if(cut_obc_dir_link == 1)
 						{
-						GC->Z[r][si_ij] = 0.0 + I * 0.0;
+						ZF(GC->Z, r, si_ij, param) = 0.0 + I * 0.0;
 						}
 					}
 				else
 					{
 					if(is_on_open_boundary == 1)
 						{
-						GC->Z[r][si_ij] = 0.5 + I * 0.0;
+						ZF(GC->Z, r, si_ij, param) = 0.5 + I * 0.0;
 						}
 					}
 				if(cartcoord[i] == x_mu && cartcoord[j] == x_nu)
 					{
-					GC->Z[r][si_ij] *= cexp(I * PI2_N * (param->d_k_twist[si_ij]));
+					ZF(GC->Z, r, si_ij, param) *= cexp(I * PI2_N * (param->d_k_twist[si_ij]));
 					}
-				GC->Z[r][si_ji] = conj(GC->Z[r][si_ij]);
-				GC->Z_copy[r][si_ij] = GC->Z[r][si_ij];
-				GC->Z_copy[r][si_ji] = GC->Z[r][si_ji];
+				ZF(GC->Z, r, si_ji, param) = conj(ZF(GC->Z, r, si_ij, param));
+				ZF(GC->Z_copy, r, si_ij, param) = ZF(GC->Z, r, si_ij, param);
+				ZF(GC->Z_copy, r, si_ji, param) = ZF(GC->Z, r, si_ji, param);
 				}
 			}
 
 		// for theta term profile
-		GC->Z[r][si_bulk] = 1.0 + I * 0.0;
+		ZF(GC->Z, r, si_bulk, param) = 1.0 + I * 0.0;
 		#ifdef THETA_MODE
 		if(param->d_theta_profile_dir != -1)
 			{
@@ -505,12 +511,12 @@ void initialize_Z_with_copy(Gauge_Conf *GC, GParam const *const param, int const
 			int const offset = translation[param->d_theta_profile_dir] % L_profile;
 			int const x_profile = cartcoord[param->d_theta_profile_dir];
 			int const x_profile_original = periodic_condition(x_profile - offset, L_profile);
-			GC->Z[r][si_bulk] = param->d_theta_profile[x_profile_original] + I * 0.0;
+			ZF(GC->Z, r, si_bulk, param) = param->d_theta_profile[x_profile_original] + I * 0.0;
 			}
 		#else
 		(void) translation;
 		#endif
-		GC->Z_copy[r][si_bulk] = GC->Z[r][si_bulk];
+		ZF(GC->Z_copy, r, si_bulk, param) = ZF(GC->Z, r, si_bulk, param);
 		}
 	}
 
@@ -566,14 +572,14 @@ void free_gauge_conf(Gauge_Conf *GC, GParam const *const param)
 	{
 	free_rng_gauge_conf(GC);
 
-	free_array_GAUGE_GROUP_2d(GC->lattice);
-	free_array_GAUGE_GROUP_2d(GC->lattice_copy);
+	free(GC->lattice);
+	free(GC->lattice_copy);
 	#ifdef MULTICANONICAL_MODE
-	free_array_GAUGE_GROUP_2d(GC->lattice_cold);
-	free_array_GAUGE_GROUP_2d(GC->lattice_copy_cold);
+	free(GC->lattice_cold);
+	free(GC->lattice_copy_cold);
 	#endif
-	free_array_double_complex_2d(GC->Z);
-	free_array_double_complex_2d(GC->Z_copy);
+	free(GC->Z);
+	free(GC->Z_copy);
 	#ifdef THETA_MODE
 	free_array_GAUGE_GROUP_3d(GC->clover_array);
 	#endif
@@ -651,8 +657,8 @@ int init_gauge_conf_step(Gauge_Conf *GC, GParam const *const param, long step)
 	// cold lattices (used by multicanonic_charge_conf, freed by free_gauge_conf and copied to the device):
 	// lattice_cold = lattice_copy_cold = lattice; the multicanonic charge is computed by the caller
 	allocate_lattice_cold_with_copy(GC, param);
-	equal_lattice(GC->lattice_cold, (GAUGE_GROUP const * const *) GC->lattice, param);
-	equal_lattice(GC->lattice_copy_cold, (GAUGE_GROUP const * const *) GC->lattice, param);
+	equal_lattice(GC->lattice_cold, GC->lattice, param);
+	equal_lattice(GC->lattice_copy_cold, GC->lattice, param);
 	GC->stored_topcharge = 0.0;
 	#endif
 
@@ -734,21 +740,17 @@ void init_gauge_conf_from_gauge_conf(Gauge_Conf *GC, Gauge_Conf const *const GC2
 	allocate_clover_array(GC, param);
 	#endif
 
+	equal_lattice(GC->lattice, GC2->lattice, param);
+	equal_lattice(GC->lattice_copy, GC2->lattice_copy, param);
+
+	long const nz = Z_elems(param);
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long r = 0; r < (param->d_volume); r++)
+	for(long t = 0; t < nz; t++)
 		{
-		for(int j = 0; j < STDIM; j++)
-			{
-			equal(&(GC->lattice[r][j]), &(GC2->lattice[r][j]));
-			equal(&(GC->lattice_copy[r][j]), &(GC2->lattice_copy[r][j]));
-			}
-		for(int j = 0; j < param->d_n_planes + 1; j++)
-			{
-			GC->Z[r][j] = GC2->Z[r][j];
-			GC->Z_copy[r][j] = GC2->Z_copy[r][j];
-			}
+		GC->Z[t] = GC2->Z[t];
+		GC->Z_copy[t] = GC2->Z_copy[t];
 		}
 	}
 
@@ -762,10 +764,10 @@ void init_gauge_conf_replica(Gauge_Conf **GC, Geometry const *const geo, GParam 
 	// allocate the vector to store replicas
 	allocate_array_Gauge_Conf(GC, param->d_N_replica_pt, __FILE__, __LINE__);
 
-	// serial with Philox: random starts and cooling use the single host generator
-	#if defined(OPENMP_MODE) && !defined(RNG_PHILOX_MODE)
-	#pragma omp parallel for num_threads(NTHREADS)
-	#endif
+	// serial over the replicas: the allocations and the loops inside run with all the threads, so that the first touch
+	// of the lattice pages (parallel zeroing in allocate_lattice/allocate_Z) spreads them over the NUMA nodes; inside a
+	// parallel loop over the replicas (nested parallelism disabled) every replica would be zeroed by one thread and
+	// placed on the NUMA node of that thread. Random starts use the host generator.
 	for(int i = 0; i < param->d_N_replica_pt; i++)
 		{
 		char filename[STD_STRING_LENGTH], replica_index_str[STD_STRING_LENGTH];
@@ -809,23 +811,25 @@ void free_gauge_conf_replica(Gauge_Conf *GC, GParam const *const param)
 
 void equal_gauge_conf(Gauge_Conf *GC1, Gauge_Conf *GC2, GParam const *const param)
 	{
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS)
-	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
-		{
-		long const r = s % (param->d_volume);
-		int const i = (int) ((s - r) / (param->d_volume));
-		equal(&(GC1->lattice[r][i]), &(GC2->lattice[r][i]));
-		equal(&(GC1->lattice_copy[r][i]), &(GC2->lattice_copy[r][i]));
-		#ifdef MULTICANONICAL_MODE
-		equal(&(GC1->lattice_cold[r][i]), &(GC2->lattice_cold[r][i]));
-		equal(&(GC1->lattice_copy_cold[r][i]), &(GC2->lattice_copy_cold[r][i]));
-		#endif
-		}
+	equal_lattice(GC1->lattice, GC2->lattice, param);
+	equal_lattice(GC1->lattice_copy, GC2->lattice_copy, param);
 	#ifdef MULTICANONICAL_MODE
+	equal_lattice(GC1->lattice_cold, GC2->lattice_cold, param);
+	equal_lattice(GC1->lattice_copy_cold, GC2->lattice_copy_cold, param);
 	GC1->stored_topcharge = GC2->stored_topcharge;
 	#endif
+	}
+
+
+// link (r, i): unitarize it and copy it to lattice_copy
+ACC_ROUTINE_SEQ
+static inline void accept_link(Gauge_Conf *const GC, GParam const *const param, long const r, int const i)
+	{
+	GAUGE_GROUP link;
+	load_link(&link, LINK(GC->lattice, r, i, param));
+	unitarize(&link);
+	store_link(LINK(GC->lattice, r, i, param), &link);
+	store_link(LINK(GC->lattice_copy, r, i, param), &link);
 	}
 
 
@@ -843,34 +847,32 @@ void accept_gauge_conf(Gauge_Conf *const GC, GParam const *const param)
 		// s = i * volume + r
 		long const r = s % (param->d_volume);
 		int const i = (int) ((s - r) / (param->d_volume));
-		unitarize(&(GC->lattice[r][i]));
-		equal(&(GC->lattice_copy[r][i]), &(GC->lattice[r][i]));
+		accept_link(GC, param, r, i);
 		}
 	}
 
 
-// lattice = lattice_copy, on the device holding GC if gc_on_device (queue QUEUE_DEVICE)
+// lattice = lattice_copy (all the elements of the storage), on the device holding GC if gc_on_device (queue QUEUE_DEVICE)
 void restore_gauge_conf(Gauge_Conf *const GC, GParam const *const param)
 	{
 	int const dev = gc_on_device(GC);
 	(void) dev;
 
+	long const n = lattice_elems(param);
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector if(dev) present(GC[0:1]) firstprivate(n) async(QUEUE_DEVICE)
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
+	for(long t = 0; t < n; t++)
 		{
-		long const r = s % (param->d_volume);
-		int const i = (int) ((s - r) / (param->d_volume));
-		equal(&(GC->lattice[r][i]), &(GC->lattice_copy[r][i]));
+		GC->lattice[t] = GC->lattice_copy[t];
 		}
 	}
 
 
-void accept_gauge_conf_rectangle(Gauge_Conf *const GC, int const hierarc_level, Rect_Utils const *const rect_aux)
+void accept_gauge_conf_rectangle(Gauge_Conf *const GC, GParam const *const param, int const hierarc_level, Rect_Utils const *const rect_aux)
 	{
 	Rectangle const *rect = &(rect_aux->update_rect[hierarc_level]);
 	#ifdef OPENMP_MODE
@@ -881,48 +883,18 @@ void accept_gauge_conf_rectangle(Gauge_Conf *const GC, int const hierarc_level, 
 		long const n = s % (rect->d_vol_rect);
 		long const r = rect->rect_sites[n];
 		int const i = (int) ((s - n) / (rect->d_vol_rect));
-		unitarize(&(GC->lattice[r][i]));
-		equal(&(GC->lattice_copy[r][i]), &(GC->lattice[r][i]));
+		accept_link(GC, param, r, i);
 		}
 
 	#ifdef MULTICANONICAL_MODE
 	swap_lattice_cold(GC);
-	/*
-	rect = &(rect_aux->topcharge_rect[hierarc_level]);
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS)
-	#endif
-	for(long s=0; s<STDIM*(rect->d_vol_rect); s++)
-		{
-		long const n = s % (rect->d_vol_rect);
-		long const r = rect->rect_sites[n];
-		int const i = (int) ( (s - n) / (rect->d_vol_rect) );
-		equal(&(GC->lattice_cold[r][i]), &(GC->lattice[r][i]));
-		}
-	*/
 	#endif
 	}
 
 
-void restore_gauge_conf_rectangle(Gauge_Conf *const GC, int const hierarc_level, Rect_Utils const *const rect_aux)
+void restore_gauge_conf_rectangle(Gauge_Conf *const GC, GParam const *const param, int const hierarc_level, Rect_Utils const *const rect_aux)
 	{
-	Rectangle const *rect;
-	/*
-	#ifdef MULTICANONICAL_MODE
-	rect = &(rect_aux->topcharge_rect[hierarc_level]);
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS)
-	#endif
-	for(long s=0; s<STDIM*(rect->d_vol_rect); s++)
-		{
-		long const n = s % (rect->d_vol_rect);
-		long const r = rect->rect_sites[n];
-		int const i = (int) ( (s - n) / (rect->d_vol_rect) );
-		equal(&(GC->lattice_cold[r][i]), &(GC->lattice_copy[r][i]));
-		}
-	#endif
-	*/
-	rect = &(rect_aux->update_rect[hierarc_level]);
+	Rectangle const *rect = &(rect_aux->update_rect[hierarc_level]);
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
@@ -931,7 +903,7 @@ void restore_gauge_conf_rectangle(Gauge_Conf *const GC, int const hierarc_level,
 		long const n = s % (rect->d_vol_rect);
 		long const r = rect->rect_sites[n];
 		int const i = (int) ((s - n) / (rect->d_vol_rect));
-		equal(&(GC->lattice[r][i]), &(GC->lattice_copy[r][i]));
+		copy_link(LINK(GC->lattice, r, i, param), LINK(GC->lattice_copy, r, i, param));
 		}
 	}
 
@@ -960,32 +932,25 @@ void accept_or_restore_gauge_conf_device(Gauge_Conf *const GC, GParam const *con
 			{
 			long const r = s % (param->d_volume);
 			int const i = (int) ((s - r) / (param->d_volume));
-			unitarize(&(GC->lattice[r][i]));
-			equal(&(GC->lattice_copy[r][i]), &(GC->lattice[r][i]));
+			accept_link(GC, param, r, i);
 			}
 		}
 	else
 		{
-		#pragma acc parallel loop gang vector present(GC[0:1], param[0:1]) async(QUEUE_DEVICE)
-		for(long s = 0; s < n; s++)
-			{
-			long const r = s % (param->d_volume);
-			int const i = (int) ((s - r) / (param->d_volume));
-			equal(&(GC->lattice[r][i]), &(GC->lattice_copy[r][i]));
-			}
+		restore_gauge_conf(GC, param);
 		}
 	#endif
 	}
 
 
 // the same on the rectangle update_rect[hierarc_level]
-void accept_or_restore_gauge_conf_rectangle_device(Gauge_Conf *const GC, int const hierarc_level, Rect_Utils const *const rect_aux,
-                                                   int const acc)
+void accept_or_restore_gauge_conf_rectangle_device(Gauge_Conf *const GC, GParam const *const param, int const hierarc_level,
+                                                   Rect_Utils const *const rect_aux, int const acc)
 	{
 	if(!gc_on_device(GC))
 		{
-		if(acc == 1) accept_gauge_conf_rectangle(GC, hierarc_level, rect_aux);
-		else restore_gauge_conf_rectangle(GC, hierarc_level, rect_aux);
+		if(acc == 1) accept_gauge_conf_rectangle(GC, param, hierarc_level, rect_aux);
+		else restore_gauge_conf_rectangle(GC, param, hierarc_level, rect_aux);
 		return;
 		}
 
@@ -994,14 +959,13 @@ void accept_or_restore_gauge_conf_rectangle_device(Gauge_Conf *const GC, int con
 	long const n = STDIM * vol_rect;
 	if(acc == 1)
 		{
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[0:1], rect_aux[0:1]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[0:1], param[0:1], rect_aux[0:1]) async(QUEUE_DEVICE)
 		for(long s = 0; s < n; s++)
 			{
 			long const m = s % vol_rect;
 			long const r = (rect_aux->update_rect[hierarc_level]).rect_sites[m];
 			int const i = (int) ((s - m) / vol_rect);
-			unitarize(&(GC->lattice[r][i]));
-			equal(&(GC->lattice_copy[r][i]), &(GC->lattice[r][i]));
+			accept_link(GC, param, r, i);
 			}
 
 		#ifdef MULTICANONICAL_MODE
@@ -1010,13 +974,13 @@ void accept_or_restore_gauge_conf_rectangle_device(Gauge_Conf *const GC, int con
 		}
 	else
 		{
-		#pragma acc parallel loop gang vector present(GC[0:1], rect_aux[0:1]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector present(GC[0:1], param[0:1], rect_aux[0:1]) async(QUEUE_DEVICE)
 		for(long s = 0; s < n; s++)
 			{
 			long const m = s % vol_rect;
 			long const r = (rect_aux->update_rect[hierarc_level]).rect_sites[m];
 			int const i = (int) ((s - m) / vol_rect);
-			equal(&(GC->lattice[r][i]), &(GC->lattice_copy[r][i]));
+			copy_link(LINK(GC->lattice, r, i, param), LINK(GC->lattice_copy, r, i, param));
 			}
 		}
 	#endif
@@ -1059,7 +1023,9 @@ void write_conf_on_file_with_name(Gauge_Conf const *const GC,
 		long const si = lex_to_si(lex, param);
 		for(int mu = 0; mu < STDIM; mu++)
 			{
-			print_on_binary_file_bigen(fp, &(GC->lattice[si][mu]));
+			GAUGE_GROUP matrix;
+			load_link(&matrix, LINK(GC->lattice, si, mu, param));
+			print_on_binary_file_bigen(fp, &matrix);
 			}
 		}
 	fclose(fp);
@@ -1104,7 +1070,7 @@ void write_twist_on_file_with_name(Gauge_Conf const *const GC,
 			for(int j = 0; j < param->d_size[nu]; j++)
 				{
 				cartcoord[nu] = j;
-				double complex const z = GC->Z[cart_to_si(cartcoord, param)][si_munu];
+				double complex const z = ZF(GC->Z, cart_to_si(cartcoord, param), si_munu, param);
 				if(fabs(carg(z)) > MIN_VALUE)
 					{
 					fprintf(fp, "%d %d %d %d \n", mu, nu, i, j);
@@ -1129,7 +1095,7 @@ void write_twist_on_file_with_name(Gauge_Conf const *const GC,
 		for(int i = 0; i < param->d_size[param->d_obc_dir]; i++)
 			{
 			cartcoord[param->d_obc_dir] = i;
-			double complex const z = GC->Z[cart_to_si(cartcoord, param)][si_obcmu];
+			double complex const z = ZF(GC->Z, cart_to_si(cartcoord, param), si_obcmu, param);
 			if(cabs(z) < MIN_VALUE)
 				{
 				j = i;
@@ -1617,7 +1583,7 @@ void compute_md5sum_conf(char *res, Gauge_Conf const *const GC, GParam const *co
 		long const si = lex_to_si(lex, param);
 		for(int mu = 0; mu < STDIM; mu++)
 			{
-			equal(&matrix, &(GC->lattice[si][mu]));
+			load_link(&matrix, LINK(GC->lattice, si, mu, param));
 
 	#if NCOLOR == 1
 	MD5_Update(&mdContext, &(matrix.comp), sizeof(double complex));

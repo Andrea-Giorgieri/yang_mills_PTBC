@@ -49,6 +49,14 @@ void allocate_array_Meas_Utils(Meas_Utils **const array, long size, char const *
 
 void allocate_array_rng(rng_t **const array, long size, char const *const file, int line);
 
+// lattice of links and boundary factors Z in the blocked storage of include/link_layout.h, aligned to LINK_ALIGN
+// bytes and set to zero (padding slots included); released with free
+#define LINK_ALIGN 256
+
+void allocate_lattice(GAUGE_ELEM **const lattice, GParam const *const param, char const *const file, int line);
+
+void allocate_Z(double complex **const Z, GParam const *const param, char const *const file, int line);
+
 
 // contiguous multidimensional arrays: one block for the elements and tables of pointers into the block
 // (syntax array[i][j] unchanged); the block is array[0] (array[0][0] for 3d)

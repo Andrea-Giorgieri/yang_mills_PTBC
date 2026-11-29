@@ -859,6 +859,17 @@ void write_topo_potential(GParam const *const param, char const *const filename)
 	}
 
 
+// storage of the links and of Z in blocks of LINK_BLOCK sites (include/link_layout.h), from d_volume: the even sites of
+// the lexicographic eo order (the first (volume + 1) / 2 indices) are followed by padding up to a multiple of
+// LINK_BLOCK, so that the odd sites start a new block; the total is rounded up to whole blocks
+void init_link_storage_constants(GParam *const param)
+	{
+	param->d_link_even = (param->d_volume + 1) / 2;
+	param->d_link_pad = (LINK_BLOCK - param->d_link_even % LINK_BLOCK) % LINK_BLOCK;
+	param->d_link_slots = (param->d_volume + param->d_link_pad + LINK_BLOCK - 1) / LINK_BLOCK * LINK_BLOCK;
+	}
+
+
 void init_derived_constants(GParam *const param)
 	{
 	int i;
@@ -883,6 +894,8 @@ void init_derived_constants(GParam *const param)
 	param->d_n_border = param->d_volume - param->d_even_volume;
 	param->d_inv_vol = 1.0 / ((double) param->d_volume);
 	for(i = 0; i < STDIM; i++) param->d_inv_space_vol[i] = 1.0 / ((double) param->d_space_vol[i]);
+
+	init_link_storage_constants(param);
 
 	// volume of the defect
 	param->d_volume_defect = 1;

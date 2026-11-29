@@ -9,6 +9,7 @@ bin_PROGRAMS = conf_check \
             debug_agf_vs_delta \
             debug_device \
             debug_device_data \
+            debug_link_layout \
             yang_mills_gpu_plan \
             yang_mills_local_agf \
             yang_mills_local_pt_agf \
@@ -47,7 +48,8 @@ dSFMT = ./include/dSFMT-common.h \
 endian = ./include/endianness.h  \
          ./lib/endianness.c
 
-gauge_group = ./include/gauge_group.h
+gauge_group = ./include/gauge_group.h \
+              ./include/link_layout.h
 
 gauge_conf = ./include/device_data.h \
             ./include/gauge_conf.h \
@@ -184,6 +186,22 @@ debug_device_SOURCES=./src/debug_device.c \
                           $(u1)
 
 debug_device_data_SOURCES=./src/debug_device_data.c \
+                          $(timing) \
+                          $(align) \
+                          $(dSFMT)  \
+                          $(endian) \
+                          $(gauge_group) \
+                          $(gauge_conf) \
+                          $(geometry) \
+                          $(gparam) \
+                          ./include/macro.h \
+                          $(random) \
+                          $(su2) \
+                          $(sun) \
+                          $(tens_prod) \
+                          $(u1)
+
+debug_link_layout_SOURCES=./src/debug_link_layout.c \
                           $(timing) \
                           $(align) \
                           $(dSFMT)  \

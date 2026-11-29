@@ -126,6 +126,13 @@ static void update_2d(void **table, size_t const bytes, int const to_device)
 	else acc_update_self(table[0], bytes);
 	}
 
+// update of an array
+static void update_1d(void *array, size_t const bytes, int const to_device)
+	{
+	if(to_device) acc_update_device(array, bytes);
+	else acc_update_self(array, bytes);
+	}
+
 
 // ---------------------------------------------------------------------------------------------------------------------
 // sizes
@@ -133,12 +140,12 @@ static void update_2d(void **table, size_t const bytes, int const to_device)
 
 static size_t lattice_bytes(GParam const *const param)
 	{
-	return (size_t) param->d_volume * STDIM * sizeof(GAUGE_GROUP);
+	return (size_t) lattice_elems(param) * sizeof(GAUGE_ELEM);
 	}
 
 static size_t Z_bytes(GParam const *const param)
 	{
-	return (size_t) param->d_volume * (size_t) (param->d_n_planes + 1) * sizeof(double complex);
+	return (size_t) Z_elems(param) * sizeof(double complex);
 	}
 
 static long mutimespace_rows(GParam const *const param)
@@ -212,7 +219,7 @@ static void enter_shared(Geometry *geo, GParam *param, Rect_Utils *rect_aux, Mea
 		{
 		for(int k = 0; k < 4; k++)
 			{
-			enter_2d((void ***) &(meas_aux[0].lattice_aux[k]), V, lattice_bytes(param), 0);
+			enter_1d((void **) &(meas_aux[0].lattice_aux[k]), lattice_bytes(param), 0);
 			for(int m = 1; m < n_meas; m++)
 				acc_attach((void **) &(meas_aux[m].lattice_aux[k]));
 			}
@@ -231,7 +238,7 @@ static void exit_shared(Geometry *geo, GParam *param, Rect_Utils *rect_aux, Meas
 			{
 			for(int m = 1; m < n_meas; m++)
 				acc_detach((void **) &(meas_aux[m].lattice_aux[k]));
-			exit_2d((void ***) &(meas_aux[0].lattice_aux[k]), V, lattice_bytes(param));
+			exit_1d((void **) &(meas_aux[0].lattice_aux[k]), lattice_bytes(param));
 			}
 		}
 	acc_delete(meas_aux, (size_t) n_meas * sizeof(Meas_Utils));
@@ -284,13 +291,13 @@ static void exit_shared(Geometry *geo, GParam *param, Rect_Utils *rect_aux, Meas
 static void enter_gauge_conf_members(Gauge_Conf *GC, GParam const *const param)
 	{
 	long const V = param->d_volume;
-	enter_2d((void ***) &(GC->lattice), V, lattice_bytes(param), 1);
-	enter_2d((void ***) &(GC->lattice_copy), V, lattice_bytes(param), 1);
-	enter_2d((void ***) &(GC->Z), V, Z_bytes(param), 1);
-	enter_2d((void ***) &(GC->Z_copy), V, Z_bytes(param), 1);
+	enter_1d((void **) &(GC->lattice), lattice_bytes(param), 1);
+	enter_1d((void **) &(GC->lattice_copy), lattice_bytes(param), 1);
+	enter_1d((void **) &(GC->Z), Z_bytes(param), 1);
+	enter_1d((void **) &(GC->Z_copy), Z_bytes(param), 1);
 	#ifdef MULTICANONICAL_MODE
-	enter_2d((void ***) &(GC->lattice_cold), V, lattice_bytes(param), 1);
-	enter_2d((void ***) &(GC->lattice_copy_cold), V, lattice_bytes(param), 1);
+	enter_1d((void **) &(GC->lattice_cold), lattice_bytes(param), 1);
+	enter_1d((void **) &(GC->lattice_copy_cold), lattice_bytes(param), 1);
 	#endif
 	#ifdef THETA_MODE
 	// clovers are recomputed from the lattice before every use: only allocated
@@ -312,31 +319,31 @@ static void exit_gauge_conf_members(Gauge_Conf *GC, GParam const *const param)
 	exit_3d((void ****) &(GC->clover_array), V, V * STDIM, (size_t) V * STDIM * STDIM * sizeof(GAUGE_GROUP));
 	#endif
 	#ifdef MULTICANONICAL_MODE
-	exit_2d((void ***) &(GC->lattice_copy_cold), V, lattice_bytes(param));
-	exit_2d((void ***) &(GC->lattice_cold), V, lattice_bytes(param));
+	exit_1d((void **) &(GC->lattice_copy_cold), lattice_bytes(param));
+	exit_1d((void **) &(GC->lattice_cold), lattice_bytes(param));
 	#endif
-	exit_2d((void ***) &(GC->Z_copy), V, Z_bytes(param));
-	exit_2d((void ***) &(GC->Z), V, Z_bytes(param));
-	exit_2d((void ***) &(GC->lattice_copy), V, lattice_bytes(param));
-	exit_2d((void ***) &(GC->lattice), V, lattice_bytes(param));
+	exit_1d((void **) &(GC->Z_copy), Z_bytes(param));
+	exit_1d((void **) &(GC->Z), Z_bytes(param));
+	exit_1d((void **) &(GC->lattice_copy), lattice_bytes(param));
+	exit_1d((void **) &(GC->lattice), lattice_bytes(param));
 	}
 
 
 // update of the fields of GC on the current device
 static void update_gauge_conf(Gauge_Conf *GC, GParam const *const param, int const fields, int const to_device)
 	{
-	if(fields & GC_LATTICE) update_2d((void **) GC->lattice, lattice_bytes(param), to_device);
+	if(fields & GC_LATTICE) update_1d(GC->lattice, lattice_bytes(param), to_device);
 	if(fields & GC_COPY)
 		{
-		update_2d((void **) GC->lattice_copy, lattice_bytes(param), to_device);
-		update_2d((void **) GC->Z_copy, Z_bytes(param), to_device);
+		update_1d(GC->lattice_copy, lattice_bytes(param), to_device);
+		update_1d(GC->Z_copy, Z_bytes(param), to_device);
 		}
-	if(fields & GC_Z) update_2d((void **) GC->Z, Z_bytes(param), to_device);
+	if(fields & GC_Z) update_1d(GC->Z, Z_bytes(param), to_device);
 	#ifdef MULTICANONICAL_MODE
 	if(fields & GC_COLD)
 		{
-		update_2d((void **) GC->lattice_cold, lattice_bytes(param), to_device);
-		update_2d((void **) GC->lattice_copy_cold, lattice_bytes(param), to_device);
+		update_1d(GC->lattice_cold, lattice_bytes(param), to_device);
+		update_1d(GC->lattice_copy_cold, lattice_bytes(param), to_device);
 		}
 	#endif
 	#ifdef RNG_PHILOX_MODE
@@ -721,7 +728,7 @@ void copy_topo_grid_to_device(GParam *param)
 
 void swap_lattice_cold(Gauge_Conf *GC)
 	{
-	GAUGE_GROUP **aux = GC->lattice_cold;
+	GAUGE_ELEM *aux = GC->lattice_cold;
 	GC->lattice_cold = GC->lattice_copy_cold;
 	GC->lattice_copy_cold = aux;
 
@@ -736,7 +743,7 @@ void swap_lattice_cold(Gauge_Conf *GC)
 			// in the queue of the device: ordered with the kernels using the cold lattices
 			#pragma acc serial present(GC[0:1]) async(QUEUE_DEVICE)
 				{
-				GAUGE_GROUP **tmp = GC->lattice_cold;
+				GAUGE_ELEM *tmp = GC->lattice_cold;
 				GC->lattice_cold = GC->lattice_copy_cold;
 				GC->lattice_copy_cold = tmp;
 				}

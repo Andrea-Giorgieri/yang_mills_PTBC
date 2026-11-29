@@ -72,6 +72,7 @@ void set_param_for_writing_conf(int const *const sizes, int twist_mu, int twist_
 		for(int j = 0; j < STDIM; j++) if(j != i) (param->d_space_vol[j]) *= (param->d_size[i]);
 		}
 	param->d_n_planes = STDIM * (STDIM - 1);
+	init_link_storage_constants(param);
 	}
 
 
@@ -115,7 +116,7 @@ void init_gauge_conf_from_txt(char const *const conf_file_in, Gauge_Conf *const 
 	FILE *fp = fopen(conf_file_in, "r");
 	REQUIRE(fp != NULL, "failed to open file %s", conf_file_in);
 
-	allocate_array_GAUGE_GROUP_2d(&(GC->lattice), param->d_volume, STDIM, __FILE__, __LINE__);
+	allocate_lattice(&(GC->lattice), param, __FILE__, __LINE__);
 
 	long num_lines = 0;
 
@@ -132,7 +133,7 @@ void init_gauge_conf_from_txt(char const *const conf_file_in, Gauge_Conf *const 
 		check_valid_line(cartcoord, mu, i, j, param);
 		i -= 1;
 		j -= 1;
-		GC->lattice[cart_to_si(cartcoord, param)][mu].comp[m(i, j)] = re + I * im;
+		LINK(GC->lattice, cart_to_si(cartcoord, param), mu, param)[(long) m(i, j) * LINK_BLOCK] = re + I * im; // element (i, j)
 		num_lines++;
 		}
 	#endif
@@ -150,13 +151,13 @@ void init_gauge_conf_from_txt(char const *const conf_file_in, Gauge_Conf *const 
 
 void init_twist_cond_from_txt(Gauge_Conf *const GC, GParam const *const param)
 	{
-	allocate_array_double_complex_2d(&(GC->Z), param->d_volume, param->d_n_planes + 1, __FILE__, __LINE__);
+	allocate_Z(&(GC->Z), param, __FILE__, __LINE__);
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
 	for(long r = 0; r < (param->d_volume); r++)
 		{
-		for(int j = 0; j < param->d_n_planes + 1; j++) GC->Z[r][j] = 1.0 + 0.0 * I;
+		for(int j = 0; j < param->d_n_planes + 1; j++) ZF(GC->Z, r, j, param) = 1.0 + 0.0 * I;
 		}
 
 	int const x_mu = 0;
@@ -172,8 +173,8 @@ void init_twist_cond_from_txt(Gauge_Conf *const GC, GParam const *const param)
 			for(int j = i + 1; j < STDIM; j++)
 				if(cartcoord[i] == x_mu && cartcoord[j] == x_nu)
 					{
-					GC->Z[r][dirs_to_si(i, j)] = cexp(I * PI2_N * (param->d_k_twist[dirs_to_si(i, j)]));
-					GC->Z[r][dirs_to_si(j, i)] = conj(GC->Z[r][dirs_to_si(i, j)]);
+					ZF(GC->Z, r, dirs_to_si(i, j), param) = cexp(I * PI2_N * (param->d_k_twist[dirs_to_si(i, j)]));
+					ZF(GC->Z, r, dirs_to_si(j, i), param) = conj(ZF(GC->Z, r, dirs_to_si(i, j), param));
 					}
 		}
 	}
@@ -181,8 +182,8 @@ void init_twist_cond_from_txt(Gauge_Conf *const GC, GParam const *const param)
 
 void free_gauge_conf_from_txt(Gauge_Conf *GC, GParam const *const param)
 	{
-	free_array_GAUGE_GROUP_2d(GC->lattice);
-	free_array_double_complex_2d(GC->Z);
+	free(GC->lattice);
+	free(GC->Z);
 	(void) param;
 	}
 
@@ -223,8 +224,6 @@ int main(int argc, char **argv)
 
 	write_conf_on_file(&GC, &param);
 	fprintf(stdout, "Done writing output conf\n");
-
-	//print_on_file(stderr, &(GC.lattice[511][0]));
 
 	free_gauge_conf_from_txt(&GC, &param);
 

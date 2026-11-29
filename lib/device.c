@@ -13,6 +13,7 @@
 #include "../include/gauge_group.h"
 #include "../include/geometry.h"
 #include "../include/gparam.h"
+#include "../include/link_layout.h"
 #include "../include/random.h"
 
 Device_Utils g_dev; // devices used in this run
@@ -27,13 +28,16 @@ static size_t bytes_2d(long const n1, long const n2, size_t const elem_size)
 
 size_t bytes_per_replica(GParam const *const param)
 	{
-	long const V = param->d_volume;
 	size_t bytes = 0;
 
-	bytes += 2 * bytes_2d(V, STDIM, sizeof(GAUGE_GROUP));                     // lattice, lattice_copy
-	bytes += 2 * bytes_2d(V, param->d_n_planes + 1, sizeof(double complex));  // Z, Z_copy
+	size_t const lattice = (size_t) lattice_elems(param) * sizeof(GAUGE_ELEM);
+	bytes += 2 * lattice;                                            // lattice, lattice_copy
+	bytes += 2 * (size_t) Z_elems(param) * sizeof(double complex);  // Z, Z_copy
 	#ifdef MULTICANONICAL_MODE
-	bytes += 2 * bytes_2d(V, STDIM, sizeof(GAUGE_GROUP));  // lattice_cold, lattice_copy_cold
+	bytes += 2 * lattice;  // lattice_cold, lattice_copy_cold
+	#endif
+	#if defined(THETA_MODE) || defined(RNG_PHILOX_MODE)
+	long const V = param->d_volume;
 	#endif
 	#ifdef THETA_MODE
 	bytes += bytes_2d(V * STDIM, STDIM, sizeof(GAUGE_GROUP)) + (size_t) V * sizeof(void *);  // clover_array
@@ -84,7 +88,7 @@ size_t bytes_shared(GParam const *const param)
 
 	// auxiliary lattices for smoothing measurements, one set per device (the physical replica can be on any device)
 	if(param->d_agf_num_meas > 0 || param->d_gf_num_meas > 0 || param->d_coolrepeat > 0)
-		bytes += 4 * bytes_2d(V, STDIM, sizeof(GAUGE_GROUP));
+		bytes += 4 * (size_t) lattice_elems(param) * sizeof(GAUGE_ELEM);
 
 	return bytes;
 	}

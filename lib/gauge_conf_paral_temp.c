@@ -19,9 +19,6 @@
 #include "../include/memalign.h"
 #include "../include/random.h"
 
-// conf_translation copies the links as arrays of doubles
-_Static_assert(sizeof(GAUGE_GROUP) % sizeof(double) == 0, "GAUGE_GROUP must be made of doubles");
-
 // sums P1 and P2 of the configuration GC entering the swap action differences (see swap_group), on the device of GC:
 //   P_n = sum_{r in swap_rect, j != mu, n links of the plaquette (r,mu,j) on the defect} ReTr(Z plaq(r,mu,j))/N_c
 // The defect coefficient of a plaquette with n links on the defect is K_c = c^n (n = 0, 1, 2), so
@@ -291,6 +288,35 @@ void metropolis_single_swap(Gauge_Conf *const GC, int const a, int const b, doub
 	}
 
 
+// offset in a lattice of the element that goes to position u in a translation in direction +dir (element k of link
+// (nnm(r, dir), d) for the element k of link (r, d) at u), or -1 for a padding slot
+ACC_ROUTINE_SEQ
+static inline long translated_link_offset(long const u, int const dir, Geometry const *const geo, GParam const *const param)
+	{
+	// u = ((block * STDIM + d) * GAUGE_NE + k) * LINK_BLOCK + lane
+	unsigned long const uu = (unsigned long) u;
+	unsigned long const lane = uu % LINK_BLOCK;
+	unsigned long const k = (uu / LINK_BLOCK) % GAUGE_NE;
+	unsigned long const bd = uu / ((unsigned long) LINK_BLOCK * GAUGE_NE);
+	int const d = (int) (bd % STDIM);
+	long const r = link_slot_to_si((bd / STDIM) * LINK_BLOCK + lane, param);
+	return (r < 0) ? -1 : link_offset(nnm(geo, r, dir), d, param) + (long) k * LINK_BLOCK;
+	}
+
+
+// the same for Z
+ACC_ROUTINE_SEQ
+static inline long translated_Z_offset(long const u, int const dir, Geometry const *const geo, GParam const *const param)
+	{
+	// u = (block * Z_NE + k) * LINK_BLOCK + lane
+	unsigned long const uu = (unsigned long) u;
+	unsigned long const lane = uu % LINK_BLOCK;
+	int const k = (int) ((uu / LINK_BLOCK) % Z_NE);
+	long const r = link_slot_to_si((uu / ((unsigned long) LINK_BLOCK * Z_NE)) * LINK_BLOCK + lane, param);
+	return (r < 0) ? -1 : z_offset(nnm(geo, r, dir), k, param);
+	}
+
+
 // translation of one lattice spacing of the configuration, including the Z factors
 // direction is chosen randomly, verse is always positive
 // on the device holding GC if gc_on_device (kernels in its queue); the translation counters stay on the host
@@ -303,14 +329,13 @@ void conf_translation(Gauge_Conf *const GC, Geometry const *const geo, GParam co
 	int const dev = gc_on_device(GC);
 	(void) dev;
 
-	// The fields are contiguous blocks [volume][row] (lattice: STDIM links, Z: n_planes + 1 factors per site) and the
-	// translation only moves whole rows: both loops below copy one double per iteration, so that consecutive threads
-	// access consecutive addresses (a thread per link copying a whole matrix makes strided accesses and reaches a small
-	// fraction of the memory bandwidth). Segments of the iteration index: lattice, [cold lattice,] Z.
-	long const V = param->d_volume;
-	long const w_lat = (long) (STDIM * sizeof(GAUGE_GROUP) / sizeof(double)); // doubles per site of a lattice
-	long const w_Z = 2 * (long) (param->d_n_planes + 1);                       // doubles per site of Z
-	long const n_lat = V * w_lat;
+	// One thread per storage element (include/link_layout.h): the thread of element k of link (r, d) copies element k
+	// of link (nnm(r, dir), d) of the auxiliary copy. Consecutive threads take consecutive slots of a block, so that
+	// the writes are contiguous and the reads are contiguous inside runs of neighbouring sites (a thread per link
+	// copying a whole matrix makes strided accesses and reaches a small fraction of the memory bandwidth). Padding
+	// slots are skipped. Segments of the iteration index: lattice, [cold lattice,] Z.
+	long const n_lat = lattice_elems(param);
+	long const n_Z = Z_elems(param);
 	#ifdef MULTICANONICAL_MODE
 	long const n_lat_all = 2 * n_lat; // lattice and lattice_cold
 	#else
@@ -318,43 +343,32 @@ void conf_translation(Gauge_Conf *const GC, Geometry const *const geo, GParam co
 	#endif
 
 	// translation in direction +dir, including the Z factors and cold lattice (read from the auxiliary copies, equal
-	// to the accepted configuration): row r = row nnm(r, dir) of the copy
+	// to the accepted configuration): site r = site nnm(r, dir) of the copy
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], geo[0:1]) firstprivate(dir, n_lat, n_lat_all, w_lat, w_Z) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], geo[0:1], param[0:1]) firstprivate(dir, n_lat, n_lat_all, n_Z) async(QUEUE_DEVICE)
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long t = 0; t < n_lat_all + V * w_Z; t++)
+	for(long t = 0; t < n_lat_all + n_Z; t++)
 		{
-		double *dst;
-		double const *src;
-		long u, w;
 		if(t < n_lat)
 			{
-			u = t;
-			w = w_lat;
-			dst = (double *) &(GC->lattice[0][0]);
-			src = (double const *) &(GC->lattice_copy[0][0]);
+			long const src = translated_link_offset(t, dir, geo, param);
+			if(src >= 0) GC->lattice[t] = GC->lattice_copy[src];
 			}
 		#ifdef MULTICANONICAL_MODE
 		else if(t < n_lat_all)
 			{
-			u = t - n_lat;
-			w = w_lat;
-			dst = (double *) &(GC->lattice_cold[0][0]);
-			src = (double const *) &(GC->lattice_copy_cold[0][0]);
+			long const src = translated_link_offset(t - n_lat, dir, geo, param);
+			if(src >= 0) GC->lattice_cold[t - n_lat] = GC->lattice_copy_cold[src];
 			}
 		#endif
 		else
 			{
-			u = t - n_lat_all;
-			w = w_Z;
-			dst = (double *) &(GC->Z[0][0]);
-			src = (double const *) &(GC->Z_copy[0][0]);
+			long const src = translated_Z_offset(t - n_lat_all, dir, geo, param);
+			if(src >= 0) GC->Z[t - n_lat_all] = GC->Z_copy[src];
 			}
-		long const r = u / w;
-		dst[u] = src[nnm(geo, r, dir) * w + (u - r * w)];
 		}
 
 	// swap translated cold lattice with previous cold lattice
@@ -364,20 +378,19 @@ void conf_translation(Gauge_Conf *const GC, Geometry const *const geo, GParam co
 
 	// update the auxiliary confs: lattice_copy = lattice, Z_copy = Z
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector if(dev) present(GC[0:1]) firstprivate(n_lat) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector if(dev) present(GC[0:1]) firstprivate(n_lat, n_Z) async(QUEUE_DEVICE)
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long t = 0; t < n_lat + V * w_Z; t++)
+	for(long t = 0; t < n_lat + n_Z; t++)
 		{
 		if(t < n_lat)
-			((double *) &(GC->lattice_copy[0][0]))[t] = ((double const *) &(GC->lattice[0][0]))[t];
+			GC->lattice_copy[t] = GC->lattice[t];
 		else
-			((double *) &(GC->Z_copy[0][0]))[t - n_lat] = ((double const *) &(GC->Z[0][0]))[t - n_lat];
+			GC->Z_copy[t - n_lat] = GC->Z[t - n_lat];
 		}
 	}
-
 
 void init_swap_track_file(FILE **swaptrackfilep, GParam const *const param)
 	{

@@ -30,8 +30,8 @@ void init_multicanonic_gauge_conf(Gauge_Conf *const GC, Geometry const *const ge
 		{
 		long const r = s % (param->d_volume);
 		int const i = (int) ((s - r) / (param->d_volume));
-		equal(&(GC->lattice_cold[r][i]), &(GC->lattice[r][i]));
-		equal(&(GC->lattice_copy_cold[r][i]), &(GC->lattice[r][i]));
+		copy_link(LINK(GC->lattice_cold, r, i, param), LINK(GC->lattice, r, i, param));
+		copy_link(LINK(GC->lattice_copy_cold, r, i, param), LINK(GC->lattice, r, i, param));
 		}
 
 	// cool lattice_cold
@@ -513,8 +513,8 @@ double multicanonic_delta_loc_topcharge(Gauge_Conf const *const GC1,
 	{
 	#if (STDIM==4 && NCOLOR>1)
 	GAUGE_GROUP aux1, aux2, aux3;
-	double const chnorm1 = creal(GC1->Z[r][param->d_n_planes]) / (128.0 * PI * PI);
-	double const chnorm2 = creal(GC2->Z[r][param->d_n_planes]) / (128.0 * PI * PI);
+	double const chnorm1 = creal(ZF(GC1->Z, r, param->d_n_planes, param)) / (128.0 * PI * PI);
+	double const chnorm2 = creal(ZF(GC2->Z, r, param->d_n_planes, param)) / (128.0 * PI * PI);
 
 	int sign = -1;
 	double loc_charge = 0.0;
@@ -636,7 +636,7 @@ double multicanonic_topcharge_cooling(Gauge_Conf *const GC,
 		{
 		Gauge_Conf helper;
 
-		equal_lattice(GC->lattice_cold, (GAUGE_GROUP const * const *) GC->lattice, param);
+		equal_lattice(GC->lattice_cold, GC->lattice, param);
 
 		helper.lattice = GC->lattice_cold;
 		helper.Z = GC->Z;
@@ -660,7 +660,7 @@ double multicanonic_delta_topcharge_cooling_rectangle(Gauge_Conf *const GC,
 		{
 		Gauge_Conf helper;
 
-		equal_lattice(GC->lattice_cold, (GAUGE_GROUP const * const *) GC->lattice, param);
+		equal_lattice(GC->lattice_cold, GC->lattice, param);
 
 		helper.lattice = GC->lattice_cold;
 		helper.Z = GC->Z;
@@ -838,7 +838,7 @@ static void cool_lattice_cold(Gauge_Conf *const GC, Geometry const *const geo, G
 		{
 		long const r = s % volume;
 		int const i = (int) ((s - r) / volume);
-		equal(&(cold->lattice[r][i]), &(GC->lattice[r][i]));
+		copy_link(LINK(cold->lattice, r, i, param), LINK(GC->lattice, r, i, param));
 		}
 
 	// topo_coolsteps cooling steps LEX_DIR_LEXEO_SITE of the view (on the device holding GC)
@@ -999,7 +999,8 @@ void compute_topostaple_alone(Gauge_Conf const *const GC,
 	ASSERT_DEV(STDIM == 4, "compute_topostaple_alone can be used only in 4 dimensions");
 	#endif
 
-	GAUGE_GROUP const *link1, *link2, *link3; // links read in place (no copies)
+	GAUGE_GROUP l1, l2, l3; // copies of the links
+	GAUGE_GROUP const *const link1 = &l1, *const link2 = &l2, *const link3 = &l3;
 	GAUGE_GROUP link12, stap, aux, clover_insertion;
 	const double coeff = 1.0 / (128.0 * PI * PI);
 	long k;
@@ -1065,15 +1066,15 @@ void compute_topostaple_alone(Gauge_Conf const *const GC,
 		//
 
 		// non-topo staple
-		link1 = &(GC->lattice[nnp(geo, r, i)][j]); // link1 = (1)
-		link2 = &(GC->lattice[nnp(geo, r, j)][i]); // link2 = (2)
-		link3 = &(GC->lattice[r][j]);              // link3 = (3)
+		load_link(&l1, LINK(GC->lattice, nnp(geo, r, i), j, param)); // link1 = (1)
+		load_link(&l2, LINK(GC->lattice, nnp(geo, r, j), i, param)); // link2 = (2)
+		load_link(&l3, LINK(GC->lattice, r, j, param));              // link3 = (3)
 
 		times_dag2(&link12, link1, link2); // link12=link1*link2^{dag}
 		times_dag2(&stap, &link12, link3);  // stap=link12*link3^{dag}
 
 		//twist (clockwise plaquette) modification
-		times_equal_complex(&stap, GC->Z[r][dirs_to_si(i, j)]); // Z_\mu\nu(x) * staple
+		times_equal_complex(&stap, ZF(GC->Z, r, dirs_to_si(i, j), param)); // Z_\mu\nu(x) * staple
 
 		// clover insertion in (a)
 		compute_single_clover_insertion(&clover_insertion, GC, geo, param, r, i0, j0);
@@ -1114,15 +1115,15 @@ void compute_topostaple_alone(Gauge_Conf const *const GC,
 		k = nnm(geo, r, j); // k = r - j
 
 		// non-topo staple
-		link1 = &(GC->lattice[nnp(geo, k, i)][j]); // link1 = (1)
-		link2 = &(GC->lattice[k][i]);              // link2 = (2)
-		link3 = &(GC->lattice[k][j]);              // link3 = (3)
+		load_link(&l1, LINK(GC->lattice, nnp(geo, k, i), j, param)); // link1 = (1)
+		load_link(&l2, LINK(GC->lattice, k, i, param));              // link2 = (2)
+		load_link(&l3, LINK(GC->lattice, k, j, param));              // link3 = (3)
 
 		times_dag12(&link12, link1, link2); // link12=link1^{dag}*link2^{dag}
 		times(&stap, &link12, link3);        // stap=link12*link3
 
 		//twist (anticlockwise plaquette) modification
-		times_equal_complex(&stap, GC->Z[k][dirs_to_si(j, i)]); // Z_\mu\nu(x-\nu) * staple
+		times_equal_complex(&stap, ZF(GC->Z, k, dirs_to_si(j, i), param)); // Z_\mu\nu(x-\nu) * staple
 
 		// clover insertion in (a)
 		compute_single_clover_insertion(&clover_insertion, GC, geo, param, nnp(geo, r, i), i0, j0);
@@ -1167,8 +1168,8 @@ double delta_Q_upd(Gauge_Conf const *const GC,
 	compute_topostaple_alone(GC, geo, param, r, i, &topo_stap);
 
 	// compute contribution of new link
-	times(&q, &topo_stap, &(GC->lattice[r][i])); // q = (topo_stap * new_link)
-	delta_Q += retr(&q) * ((double) NCOLOR);     // delta_Q += [ retr(topo_stap * new_link) / NCOLOR ] * NCOLOR (retr automatically adds a 1/NCOLOR factor)
+	times_llf(&q, &topo_stap, LINK(GC->lattice, r, i, param)); // q = (topo_stap * new_link)
+	delta_Q += retr(&q) * ((double) NCOLOR);                   // delta_Q += [ retr(topo_stap * new_link) / NCOLOR ] * NCOLOR (retr automatically adds a 1/NCOLOR factor)
 
 	// compute contribution of old_link
 	times(&q, &topo_stap, old_link);         // q = (topo_stap * old_link)
@@ -1388,7 +1389,7 @@ void multicanonic_update_with_defect(Gauge_Conf *const GC, Geometry const *const
 		int const i = (int) ((s - r) / (param->d_volume));
 		for(int dir = 0; dir < STDIM; dir++)
 			{
-			unitarize(&(GC[i].lattice[r][dir]));
+			unitarize_f(LINK(GC[i].lattice, r, dir, param));
 			}
 		}
 	}
@@ -1484,7 +1485,7 @@ void multicanonic_agf_update_with_defect(Gauge_Conf *const GC, Geometry const *c
 		int i = (int) ((s - r) / (param->d_volume));
 		for(dir = 0; dir < STDIM; dir++)
 			{
-			unitarize(&(GC[i].lattice[r][dir]));
+			unitarize_f(LINK(GC[i].lattice, r, dir, param));
 			}
 		}
 
@@ -1515,8 +1516,8 @@ int multicanonic_metropolis_step_single_link(Gauge_Conf *const GC, Geometry cons
 		if(random_number > p) acc = 0;
 		}
 
-	if(acc == 0) equal(&(GC->lattice[r][i]), old_link); // if Metropolis is refused go back to original link
-	else GC->stored_topcharge = Q_new;                  // if Metropolis is accepted store the new topological charge of the conf
+	if(acc == 0) store_link(LINK(GC->lattice, r, i, param), old_link); // if Metropolis is refused go back to original link
+	else GC->stored_topcharge = Q_new;                                 // if Metropolis is accepted store the new topological charge of the conf
 
 	return acc;
 	}
@@ -1659,7 +1660,7 @@ void multicanonic_update_rectangle_with_defect(Gauge_Conf *const GC, Geometry co
 			long n = s % (most_update->d_vol_rect);              // site index on rectangle
 			long r = most_update->rect_sites[n];                 // site index on lattice
 			int i = (int) ((s - n) / (most_update->d_vol_rect)); // replica index
-			unitarize(&(GC[i].lattice[r][dir]));
+			unitarize_f(LINK(GC[i].lattice, r, dir, param));
 			}
 		}
 	}
@@ -1797,7 +1798,7 @@ void multicanonic_agf_update_rectangle_with_defect(Gauge_Conf *const GC, Geometr
 			long n = s % (most_update->d_vol_rect);              // site index on rectangle
 			long r = most_update->rect_sites[n];                 // site index on lattice
 			int i = (int) ((s - n) / (most_update->d_vol_rect)); // replica index
-			unitarize(&(GC[i].lattice[r][dir]));
+			unitarize_f(LINK(GC[i].lattice, r, dir, param));
 			}
 		}
 
@@ -1867,10 +1868,10 @@ int multicanonic_overrelaxation_with_defect(Gauge_Conf *const GC,
 
 	// store old link before update
 	GAUGE_GROUP old_link;
-	equal(&old_link, &(GC->lattice[r][i]));
+	load_link(&old_link, LINK(GC->lattice, r, i, param));
 
 	// perform usual single-link over-relaxation update
-	single_overrelaxation(&(GC->lattice[r][i]), &stap, RNG_SITE(GC, r));
+	single_overrelaxation_fl(LINK(GC->lattice, r, i, param), &stap, RNG_SITE(GC, r));
 
 	// accept/reject new link with multicanonic Metropolis step
 	int acc = multicanonic_metropolis_step_single_link(GC, geo, param, r, i, &old_link);
@@ -1897,10 +1898,10 @@ int multicanonic_heatbath_with_defect(Gauge_Conf *const GC, Geometry const *cons
 
 	// store old link before update
 	GAUGE_GROUP old_link;
-	equal(&old_link, &(GC->lattice[r][i]));
+	load_link(&old_link, LINK(GC->lattice, r, i, param));
 
 	// perform usual single-link over-heat-bath update
-	single_heatbath(&(GC->lattice[r][i]), &stap, param, RNG_SITE(GC, r));
+	single_heatbath_fl(LINK(GC->lattice, r, i, param), &stap, param, RNG_SITE(GC, r));
 
 	// accept/reject new link with multicanonic Metropolis step
 	int acc = multicanonic_metropolis_step_single_link(GC, geo, param, r, i, &old_link);

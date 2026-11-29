@@ -71,9 +71,9 @@ void real_main(char const *in_file)
 		{
 		for(int j = i + 1; j < STDIM; j++)
 			{
-			z = GC[0].Z[0][dirs_to_si(i, j)];
+			z = ZF(GC[0].Z, 0, dirs_to_si(i, j), &param);
 			print_twist_factor(i, j, r_fixed, z);
-			z = GC[0].Z[0][dirs_to_si(j, i)];
+			z = ZF(GC[0].Z, 0, dirs_to_si(j, i), &param);
 			print_twist_factor(j, i, r_fixed, z);
 			}
 		}
@@ -156,7 +156,7 @@ void real_main(char const *in_file)
 	for(int i = 0; i < STDIM; i++)
 		{
 		calcstaples_wilson(&(GC[0]), &geo, &param, r_fixed, i, &M);
-		times_equal(&M, &(GC[0].lattice[r_fixed][i]));
+		times_equal_lf(&M, LINK(GC[0].lattice, r_fixed, i, &param));
 		double complex trace_calcstaples = retr(&M) + I * imtr(&M);
 
 		double complex trace_plaquettep = 0.0 + I * 0.0;
@@ -256,15 +256,15 @@ void real_main(char const *in_file)
 			{
 			int const gc_0 = acc_counters.replica_to_gc[0];
 			int const gc_1 = acc_counters.replica_to_gc[1];
-			Z_a = GC[gc_0].Z[r][j];
-			Z_b = GC[gc_1].Z[r][j];
+			Z_a = ZF(GC[gc_0].Z, r, j, &param);
+			Z_b = ZF(GC[gc_1].Z, r, j, &param);
 			metropolis_single_swap(GC, 0, 1, 1.0, &acc_counters);
 
 			// the configuration with replica index 1 is the one that had replica index 0, and viceversa
 			int const ok_map = (acc_counters.replica_to_gc[0] == gc_1 && acc_counters.replica_to_gc[1] == gc_0 &&
 			                    GC[gc_0].replica_index == 1 && GC[gc_1].replica_index == 0);
-			int const ok_Z = (cabs(GC[acc_counters.replica_to_gc[1]].Z[r][j] - Z_a) < MIN_VALUE &&
-			                  cabs(GC[acc_counters.replica_to_gc[0]].Z[r][j] - Z_b) < MIN_VALUE);
+			int const ok_Z = (cabs(ZF(GC[acc_counters.replica_to_gc[1]].Z, r, j, &param) - Z_a) < MIN_VALUE &&
+			                  cabs(ZF(GC[acc_counters.replica_to_gc[0]].Z, r, j, &param) - Z_b) < MIN_VALUE);
 			if(!ok_map || !ok_Z)
 				{
 				err = 1;
@@ -334,8 +334,8 @@ void conf_translation_dir(Gauge_Conf *GC, Geometry const *const geo, GParam cons
 		// s = j * volume + r
 		long const r = s % (param->d_volume);
 		int const j = (int) ((s - r) / (param->d_volume));
-		if(j < STDIM) equal(&(GC->lattice[r][j]), &(aux_conf.lattice[nnm(geo, r, dir)][j]));
-		GC->Z[r][j] = aux_conf.Z[nnm(geo, r, dir)][j];
+		if(j < STDIM) copy_link(LINK(GC->lattice, r, j, param), LINK(aux_conf.lattice, nnm(geo, r, dir), j, param));
+		ZF(GC->Z, r, j, param) = ZF(aux_conf.Z, nnm(geo, r, dir), j, param);
 		}
 
 	// free auxiliary conf, including the twist factors

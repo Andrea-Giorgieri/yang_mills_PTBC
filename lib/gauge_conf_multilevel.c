@@ -32,7 +32,7 @@ void multihit(Gauge_Conf const *const GC, Geometry const *const geo, GParam cons
 		GAUGE_GROUP staple, partial;
 
 		zero(G);
-		equal(&partial, &GC->lattice[r][dir]);
+		load_link(&partial, LINK(GC->lattice, r, dir, param));
 		#ifndef THETA_MODE
 		calcstaples_wilson(GC, geo, param, r, dir, &staple);
 		#else
@@ -51,7 +51,7 @@ void multihit(Gauge_Conf const *const GC, Geometry const *const geo, GParam cons
 		}
 	else
 		{
-		equal(G, &GC->lattice[r][dir]);
+		load_link(G, LINK(GC->lattice, r, dir, param));
 		}
 	}
 
@@ -707,12 +707,12 @@ void compute_local_poly_plaq_and_plaqconn(Gauge_Conf *GC, Geometry const *const 
 			// polyakov loop are separated along direction 1 and the transverse direction is 2
 			for(int j = 0; j < param->d_dist_poly / 2; j++)
 				{
-				times_equal(&GC->loc_plaqconn[r], &GC->lattice[r4][1]);
+				times_equal_lf(&GC->loc_plaqconn[r], LINK(GC->lattice, r4, 1, param));
 				r4 = nnp(geo, r4, 1);
 				}
 			for(int j = 0; j < param->d_transv_dist; j++)
 				{
-				times_equal(&GC->loc_plaqconn[r], &GC->lattice[r4][2]);
+				times_equal_lf(&GC->loc_plaqconn[r], LINK(GC->lattice, r4, 2, param));
 				r4 = nnp(geo, r4, 2);
 				}
 			plaquettep_matrix(GC, geo, param, r4, param->d_plaq_dir[0], param->d_plaq_dir[1], &matrix);
@@ -723,12 +723,12 @@ void compute_local_poly_plaq_and_plaqconn(Gauge_Conf *GC, Geometry const *const 
 			for(int j = 0; j < param->d_transv_dist; j++)
 				{
 				r4 = nnm(geo, r4, 2);
-				times_equal_dag(&GC->loc_plaqconn[r], &GC->lattice[r4][2]);
+				times_equal_dag_lf(&GC->loc_plaqconn[r], LINK(GC->lattice, r4, 2, param));
 				}
 			for(int j = 0; j < param->d_dist_poly / 2; j++)
 				{
 				r4 = nnm(geo, r4, 1);
-				times_equal_dag(&GC->loc_plaqconn[r], &GC->lattice[r4][1]);
+				times_equal_dag_lf(&GC->loc_plaqconn[r], LINK(GC->lattice, r4, 1, param));
 				}
 
 			#ifdef DEBUG

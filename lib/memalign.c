@@ -132,6 +132,39 @@ void allocate_array_rng(rng_t **const array, long size, char const *const file, 
 	}
 
 
+// The lattices and Z are zeroed by all the threads, not with memset: with the first-touch policy of the operating
+// system a page is placed on the NUMA node of the thread that first writes it, so the pages are spread over the nodes
+// in the chunks of the static schedule of the element loops (as in equal_lattice) instead of all on the node of the
+// master thread. The configuration, read by one thread, is then written into pages already placed.
+void allocate_lattice(GAUGE_ELEM **const lattice, GParam const *const param, char const *const file, int line)
+	{
+	long const n = lattice_elems(param);
+	aligned_alloc_or_exit((void **) lattice, (size_t) LINK_ALIGN, n, sizeof(GAUGE_ELEM), "link elements", file, line);
+	GAUGE_ELEM *const lat = *lattice;
+	#ifdef OPENMP_MODE
+	#pragma omp parallel for num_threads(NTHREADS)
+	#endif
+	for(long t = 0; t < n; t++)
+		{
+		lat[t] = 0.0;
+		}
+	}
+
+void allocate_Z(double complex **const Z, GParam const *const param, char const *const file, int line)
+	{
+	long const n = Z_elems(param);
+	aligned_alloc_or_exit((void **) Z, (size_t) LINK_ALIGN, n, sizeof(double complex), "boundary factors", file, line);
+	double complex *const z = *Z;
+	#ifdef OPENMP_MODE
+	#pragma omp parallel for num_threads(NTHREADS)
+	#endif
+	for(long t = 0; t < n; t++)
+		{
+		z[t] = 0.0;
+		}
+	}
+
+
 // contiguous multidimensional arrays: one block for the elements and tables of pointers into the block,
 // so that the syntax array[i][j] (array[i][j][k]) is unchanged; the block is array[0] (array[0][0])
 // and is released by the corresponding free_array_*_2d (free_array_*_3d)

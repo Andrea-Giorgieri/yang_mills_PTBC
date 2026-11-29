@@ -223,6 +223,9 @@ typedef struct GParam
 	int d_n_planes;                // number of planes (only for twisted boundary conditions)
 	long d_n_even;                 // number of even lattice sites in the largest even sublattice
 	long d_n_border;               // number of lattice sites outside the largest even sublattice
+	long d_link_even;              // number of even sites of the lexicographic eo order (storage of links and Z)
+	long d_link_pad;               // padding slots after the even sites (storage of links and Z)
+	long d_link_slots;             // number of site slots of the storage of links and Z (multiple of LINK_BLOCK)
 
 	// for debugging and testing
 	int d_test_flag;
@@ -244,6 +247,8 @@ void write_theta_profile(GParam const *const param, char const *const filename);
 void read_topo_potential(GParam *param);
 
 void write_topo_potential(GParam const *const param, char const *const filename);
+
+void init_link_storage_constants(GParam *const param);
 
 void init_derived_constants(GParam *const param);
 

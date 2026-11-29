@@ -78,25 +78,28 @@ static inline void equal_SuN(SuN *restrict A, SuN const *const restrict B)
 
 
 // A=B^{dag}
+// equal_dag_SuN with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void equal_dag_SuN(SuN *restrict A, SuN const *const restrict B)
+static inline void equal_dag_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
-	#endif
-
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
 	#endif
 
 	for(int i = 0; i < NCOLOR; i++)
 		{
 		for(int j = 0; j < NCOLOR; j++)
 			{
-			A->comp[m(i, j)] = conj(B->comp[m(j, i)]);
+			A[(long) m(i, j) * sa] = conj(B[(long) m(j, i) * sb]);
 			}
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void equal_dag_SuN(SuN *restrict A, SuN const *const restrict B)
+	{
+	equal_dag_SuN_s(A->comp, 1, B->comp, 1);
 	}
 
 
@@ -146,42 +149,48 @@ static inline void plus_equal_dag_SuN(SuN *restrict A, SuN const *const restrict
 
 
 // A-=B
+// minus_equal_SuN with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void minus_equal_SuN(SuN *restrict A, SuN const *const restrict B)
+static inline void minus_equal_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
-
 	for(int i = 0; i < NCOLOR * NCOLOR; i++)
 		{
-		A->comp[i] -= B->comp[i];
+		A[(long) i * sa] -= B[(long) i * sb];
 		}
 	}
 
 
-// A-=(r*B)
 ACC_ROUTINE_SEQ
-static inline void minus_equal_times_real_SuN(SuN *restrict A, SuN const *const restrict B, double const r)
+static inline void minus_equal_SuN(SuN *restrict A, SuN const *const restrict B)
+	{
+	minus_equal_SuN_s(A->comp, 1, B->comp, 1);
+	}
+
+
+// A-=(r*B)
+// minus_equal_times_real_SuN with strided operands: element k of A, B at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void minus_equal_times_real_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double const r)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
-
 	for(int i = 0; i < NCOLOR * NCOLOR; i++)
 		{
-		A->comp[i] -= r * B->comp[i];
+		A[(long) i * sa] -= r * B[(long) i * sb];
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void minus_equal_times_real_SuN(SuN *restrict A, SuN const *const restrict B, double const r)
+	{
+	minus_equal_times_real_SuN_s(A->comp, 1, B->comp, 1, r);
 	}
 
 
@@ -241,16 +250,12 @@ static inline void times_equal_complex_SuN(SuN *restrict A, double complex const
 
 
 // A*=B
+// times_equal_SuN with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_equal_SuN(SuN *restrict A, SuN const *const restrict B)
+static inline void times_equal_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
-	#endif
-
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
 	#endif
 
 	double complex aux[NCOLOR] __attribute__((aligned(DOUBLE_ALIGN)));
@@ -259,7 +264,7 @@ static inline void times_equal_SuN(SuN *restrict A, SuN const *const restrict B)
 		{
 		for(int j = 0; j < NCOLOR; j++)
 			{
-			aux[j] = A->comp[m(i, j)];
+			aux[j] = A[(long) m(i, j) * sa];
 			}
 
 		for(int j = 0; j < NCOLOR; j++)
@@ -267,25 +272,28 @@ static inline void times_equal_SuN(SuN *restrict A, SuN const *const restrict B)
 			double complex sum = 0.0 + 0.0 * I;
 			for(int k = 0; k < NCOLOR; k++)
 				{
-				sum += aux[k] * B->comp[m(k, j)];
+				sum += aux[k] * B[(long) m(k, j) * sb];
 				}
-			A->comp[m(i, j)] = sum;
+			A[(long) m(i, j) * sa] = sum;
 			}
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void times_equal_SuN(SuN *restrict A, SuN const *const restrict B)
+	{
+	times_equal_SuN_s(A->comp, 1, B->comp, 1);
 	}
 
 
 // A*=B^{dag}
+// times_equal_dag_SuN with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_equal_dag_SuN(SuN *restrict A, SuN const *const restrict B)
+static inline void times_equal_dag_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
-	#endif
-
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
 	#endif
 
 	double complex aux[NCOLOR] __attribute__((aligned(DOUBLE_ALIGN)));
@@ -294,7 +302,7 @@ static inline void times_equal_dag_SuN(SuN *restrict A, SuN const *const restric
 		{
 		for(int j = 0; j < NCOLOR; j++)
 			{
-			aux[j] = A->comp[m(i, j)];
+			aux[j] = A[(long) m(i, j) * sa];
 			}
 
 		for(int j = 0; j < NCOLOR; j++)
@@ -302,28 +310,30 @@ static inline void times_equal_dag_SuN(SuN *restrict A, SuN const *const restric
 			double complex sum = 0.0 + 0.0 * I;
 			for(int k = 0; k < NCOLOR; k++)
 				{
-				sum += aux[k] * conj(B->comp[m(j, k)]);
+				sum += aux[k] * conj(B[(long) m(j, k) * sb]);
 				}
-			A->comp[m(i, j)] = sum;
+			A[(long) m(i, j) * sa] = sum;
 			}
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void times_equal_dag_SuN(SuN *restrict A, SuN const *const restrict B)
+	{
+	times_equal_dag_SuN_s(A->comp, 1, B->comp, 1);
 	}
 
 
 // A=B*C
+// times_SuN with strided operands: element k of A, B, C at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_SuN(SuN *restrict A, SuN const *const restrict B, SuN const *const restrict C)
+static inline void times_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	ASSERT_DEV(A != C, "the same pointer is used twice");
 	ASSERT_DEV(B != C, "the same pointer is used twice");
-	#endif
-
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
 	#endif
 
 	for(int i = 0; i < NCOLOR; i++)
@@ -333,28 +343,30 @@ static inline void times_SuN(SuN *restrict A, SuN const *const restrict B, SuN c
 			double complex sum = 0.0 + 0.0 * I;
 			for(int k = 0; k < NCOLOR; k++)
 				{
-				sum += B->comp[m(i, k)] * C->comp[m(k, j)];
+				sum += B[(long) m(i, k) * sb] * C[(long) m(k, j) * sc];
 				}
-			A->comp[m(i, j)] = sum;
+			A[(long) m(i, j) * sa] = sum;
 			}
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void times_SuN(SuN *restrict A, SuN const *const restrict B, SuN const *const restrict C)
+	{
+	times_SuN_s(A->comp, 1, B->comp, 1, C->comp, 1);
 	}
 
 
 // A=B^{dag}*C
+// times_dag1_SuN with strided operands: element k of A, B, C at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_dag1_SuN(SuN *restrict A, SuN const *const restrict B, SuN const *const restrict C)
+static inline void times_dag1_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	ASSERT_DEV(A != C, "the same pointer is used twice");
 	ASSERT_DEV(B != C, "the same pointer is used twice");
-	#endif
-
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
 	#endif
 
 	for(int i = 0; i < NCOLOR; i++)
@@ -364,28 +376,30 @@ static inline void times_dag1_SuN(SuN *restrict A, SuN const *const restrict B, 
 			double complex sum = 0.0 + 0.0 * I;
 			for(int k = 0; k < NCOLOR; k++)
 				{
-				sum += conj(B->comp[m(k, i)]) * C->comp[m(k, j)];
+				sum += conj(B[(long) m(k, i) * sb]) * C[(long) m(k, j) * sc];
 				}
-			A->comp[m(i, j)] = sum;
+			A[(long) m(i, j) * sa] = sum;
 			}
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void times_dag1_SuN(SuN *restrict A, SuN const *const restrict B, SuN const *const restrict C)
+	{
+	times_dag1_SuN_s(A->comp, 1, B->comp, 1, C->comp, 1);
 	}
 
 
 // A=B*C^{dag}
+// times_dag2_SuN with strided operands: element k of A, B, C at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_dag2_SuN(SuN *restrict A, SuN const *const restrict B, SuN const *const restrict C)
+static inline void times_dag2_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	ASSERT_DEV(A != C, "the same pointer is used twice");
 	ASSERT_DEV(B != C, "the same pointer is used twice");
-	#endif
-
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
 	#endif
 
 	for(int i = 0; i < NCOLOR; i++)
@@ -395,28 +409,30 @@ static inline void times_dag2_SuN(SuN *restrict A, SuN const *const restrict B, 
 			double complex sum = 0.0 + 0.0 * I;
 			for(int k = 0; k < NCOLOR; k++)
 				{
-				sum += B->comp[m(i, k)] * conj(C->comp[m(j, k)]);
+				sum += B[(long) m(i, k) * sb] * conj(C[(long) m(j, k) * sc]);
 				}
-			A->comp[m(i, j)] = sum;
+			A[(long) m(i, j) * sa] = sum;
 			}
 		}
 	}
 
 
-// A=B^{dag}*C^{dag}
 ACC_ROUTINE_SEQ
-static inline void times_dag12_SuN(SuN *restrict A, SuN const *const restrict B, SuN const *const restrict C)
+static inline void times_dag2_SuN(SuN *restrict A, SuN const *const restrict B, SuN const *const restrict C)
+	{
+	times_dag2_SuN_s(A->comp, 1, B->comp, 1, C->comp, 1);
+	}
+
+
+// A=B^{dag}*C^{dag}
+// times_dag12_SuN with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void times_dag12_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc)
 	{
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	ASSERT_DEV(A != C, "the same pointer is used twice");
 	ASSERT_DEV(B != C, "the same pointer is used twice");
-	#endif
-
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
 	#endif
 
 	for(int i = 0; i < NCOLOR; i++)
@@ -426,11 +442,18 @@ static inline void times_dag12_SuN(SuN *restrict A, SuN const *const restrict B,
 			double complex sum = 0.0 + 0.0 * I;
 			for(int k = 0; k < NCOLOR; k++)
 				{
-				sum += conj(B->comp[m(k, i)]) * conj(C->comp[m(j, k)]);
+				sum += conj(B[(long) m(k, i) * sb]) * conj(C[(long) m(j, k) * sc]);
 				}
-			A->comp[m(i, j)] = sum;
+			A[(long) m(i, j) * sa] = sum;
 			}
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void times_dag12_SuN(SuN *restrict A, SuN const *const restrict B, SuN const *const restrict C)
+	{
+	times_dag12_SuN_s(A->comp, 1, B->comp, 1, C->comp, 1);
 	}
 
 
@@ -646,20 +669,24 @@ static inline void rand_algebra_gauss_matrix_SuN(SuN *A, rng_t *rng)
 // norms and traces
 
 // l2 norm
+// norm_SuN with strided operands: element k of A at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline double norm_SuN(SuN const *const restrict A)
+static inline double norm_SuN_s(double complex const *restrict A, long const sa)
 	{
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	#endif
-
 	double res = 0.0;
 	for(int i = 0; i < NCOLOR * NCOLOR; i++)
 		{
-		double const aux = cabs(A->comp[i]);
+		double const aux = cabs(A[(long) i * sa]);
 		res += aux * aux;
 		}
 	return sqrt(res);
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline double norm_SuN(SuN const *const restrict A)
+	{
+	return norm_SuN_s(A->comp, 1);
 	}
 
 
@@ -956,9 +983,9 @@ static inline int scheck_SuN(SuN const *const restrict A)
 // operations, in the same order, as the sequence of the separate functions named in the comment.
 
 // A+=r*(B*C^{dag}) = times_dag2_SuN(aux, B, C); times_equal_complex_SuN(aux, r); plus_equal_SuN(A, aux)
+// plus_equal_times_dag2_complex_SuN with strided operands: element k of A, B, C at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void plus_equal_times_dag2_complex_SuN(SuN *restrict A, SuN const *const restrict B,
-                                                     SuN const *const restrict C, double complex const r)
+static inline void plus_equal_times_dag2_complex_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc, double complex const r)
 	{
 	for(int i = 0; i < NCOLOR; i++)
 		{
@@ -967,19 +994,27 @@ static inline void plus_equal_times_dag2_complex_SuN(SuN *restrict A, SuN const 
 			double complex sum = 0.0 + 0.0 * I;
 			for(int k = 0; k < NCOLOR; k++)
 				{
-				sum += B->comp[m(i, k)] * conj(C->comp[m(j, k)]);
+				sum += B[(long) m(i, k) * sb] * conj(C[(long) m(j, k) * sc]);
 				}
 			sum *= r;
-			A->comp[m(i, j)] += sum;
+			A[(long) m(i, j) * sa] += sum;
 			}
 		}
 	}
 
 
-// A+=r*(B*C) = times_SuN(aux, B, C); times_equal_complex_SuN(aux, r); plus_equal_SuN(A, aux)
 ACC_ROUTINE_SEQ
-static inline void plus_equal_times_complex_SuN(SuN *restrict A, SuN const *const restrict B,
-                                                SuN const *const restrict C, double complex const r)
+static inline void plus_equal_times_dag2_complex_SuN(SuN *restrict A, SuN const *const restrict B,
+                                                     SuN const *const restrict C, double complex const r)
+	{
+	plus_equal_times_dag2_complex_SuN_s(A->comp, 1, B->comp, 1, C->comp, 1, r);
+	}
+
+
+// A+=r*(B*C) = times_SuN(aux, B, C); times_equal_complex_SuN(aux, r); plus_equal_SuN(A, aux)
+// plus_equal_times_complex_SuN with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void plus_equal_times_complex_SuN_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc, double complex const r)
 	{
 	for(int i = 0; i < NCOLOR; i++)
 		{
@@ -988,12 +1023,20 @@ static inline void plus_equal_times_complex_SuN(SuN *restrict A, SuN const *cons
 			double complex sum = 0.0 + 0.0 * I;
 			for(int k = 0; k < NCOLOR; k++)
 				{
-				sum += B->comp[m(i, k)] * C->comp[m(k, j)];
+				sum += B[(long) m(i, k) * sb] * C[(long) m(k, j) * sc];
 				}
 			sum *= r;
-			A->comp[m(i, j)] += sum;
+			A[(long) m(i, j) * sa] += sum;
 			}
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void plus_equal_times_complex_SuN(SuN *restrict A, SuN const *const restrict B,
+                                                SuN const *const restrict C, double complex const r)
+	{
+	plus_equal_times_complex_SuN_s(A->comp, 1, B->comp, 1, C->comp, 1, r);
 	}
 
 
@@ -1063,25 +1106,41 @@ static inline void ennetodue(SuN const *const in, int const i, int const j, doub
 
 
 // element (a, b) of B*C
+// times_element_SuN with strided operands: element k of B, C at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline double complex times_element_SuN(SuN const *const B, SuN const *const C, int const a, int const b)
+static inline double complex times_element_SuN_s(double complex const *restrict B, long const sb, double complex const *restrict C, long const sc, int const a, int const b)
 	{
 	double complex sum = 0.0 + 0.0 * I;
 	for(int k = 0; k < NCOLOR; k++)
 		{
-		sum += B->comp[m(a, k)] * C->comp[m(k, b)];
+		sum += B[(long) m(a, k) * sb] * C[(long) m(k, b) * sc];
 		}
 	return sum;
 	}
 
 
+ACC_ROUTINE_SEQ
+static inline double complex times_element_SuN(SuN const *const B, SuN const *const C, int const a, int const b)
+	{
+	return times_element_SuN_s(B->comp, 1, C->comp, 1, a, b);
+	}
+
+
 // ennetodue of the product B*C without forming it: only the four elements needed by the (i, j) subgroup are computed
 // (4 N complex products instead of N^3; same values as times_equal_SuN followed by ennetodue)
+// ennetodue_times with strided operands: element k of B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void ennetodue_times_s(double complex const *restrict B, long const sb, double complex const *restrict C, long const sc, int const i, int const j, double *xi, Su2 *u)
+	{
+	ennetodue_elements(times_element_SuN_s(B, sb, C, sc, i, i), times_element_SuN_s(B, sb, C, sc, i, j),
+	                   times_element_SuN_s(B, sb, C, sc, j, i), times_element_SuN_s(B, sb, C, sc, j, j), xi, u);
+	}
+
+
 ACC_ROUTINE_SEQ
 static inline void ennetodue_times(SuN const *const B, SuN const *const C, int const i, int const j, double *xi, Su2 *u)
 	{
-	ennetodue_elements(times_element_SuN(B, C, i, i), times_element_SuN(B, C, i, j), times_element_SuN(B, C, j, i),
-	                   times_element_SuN(B, C, j, j), xi, u);
+	ennetodue_times_s(B->comp, 1, C->comp, 1, i, j, xi, u);
 	}
 
 

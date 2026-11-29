@@ -30,8 +30,6 @@ void calcstaples_wilson(Gauge_Conf const *const GC,
 	#ifdef DEBUG
 	ASSERT_DEV(r < param->d_volume, "r too large: %ld >= %ld", r, param->d_volume);
 	ASSERT_DEV(i < STDIM, "i too large: %d >= %d", i, STDIM);
-	#else
-	(void) param;
 	#endif
 
 	GAUGE_GROUP link12;
@@ -62,8 +60,8 @@ void calcstaples_wilson(Gauge_Conf const *const GC,
 		//
 
 		// staple: link12 = (1) * (2)^{dag}, M += Z_\mu\nu(x) * link12 * (3)^{dag} (twist, clockwise plaquette)
-		times_dag2(&link12, &(GC->lattice[rpi][j]), &(GC->lattice[rpj][i]));
-		plus_equal_times_dag2_complex(M, &link12, &(GC->lattice[r][j]), GC->Z[r][dirs_to_si(i, j)]);
+		times_dag2_lff(&link12, LINK(GC->lattice, rpi, j, param), LINK(GC->lattice, rpj, i, param));
+		plus_equal_times_dag2_complex_llf(M, &link12, LINK(GC->lattice, r, j, param),ZF(GC->Z, r, dirs_to_si(i, j), param));
 
 		//
 		//    i ^
@@ -79,8 +77,8 @@ void calcstaples_wilson(Gauge_Conf const *const GC,
 		//
 
 		// staple: link12 = (1)^{dag} * (2)^{dag}, M += Z_\nu\mu(x-\nu) * link12 * (3) (twist, anticlockwise plaquette)
-		times_dag12(&link12, &(GC->lattice[rpimj][j]), &(GC->lattice[rmj][i]));
-		plus_equal_times_complex(M, &link12, &(GC->lattice[rmj][j]), GC->Z[rmj][dirs_to_si(j, i)]);
+		times_dag12_lff(&link12, LINK(GC->lattice, rpimj, j, param), LINK(GC->lattice, rmj, i, param));
+		plus_equal_times_complex_llf(M, &link12, LINK(GC->lattice, rmj, j, param),ZF(GC->Z, rmj, dirs_to_si(j, i), param));
 		}
 	}
 
@@ -104,7 +102,7 @@ void calcstaples_tracedef(Gauge_Conf const *const GC,
 		}
 	else
 		{
-		GAUGE_GROUP aux;
+		GAUGE_GROUP aux, link;
 
 		one(&aux);
 
@@ -112,7 +110,8 @@ void calcstaples_tracedef(Gauge_Conf const *const GC,
 		for(int j = 1; j < param->d_size[0]; j++)
 			{
 			r_next = nnp(geo, r_next, 0);
-			times_equal(&aux, &(GC->lattice[r_next][0]));
+			load_link(&link, LINK(GC->lattice, r_next, 0, param));
+			times_equal(&aux, &link);
 			}
 		equal(M, &aux);
 		}
@@ -144,7 +143,8 @@ void calcstaples_with_topo(Gauge_Conf const *const GC,
 	// Q_{\mu\nu} is the clover on the plane (\mu,\nu)
 	// GC->clover_array[r][mu][nu] = (Q - Q^{dag})_{\mu\nu}(r)
 
-	GAUGE_GROUP const *link1, *link2, *link3; // links read in place (no copies)
+	GAUGE_GROUP l1, l2, l3;                                          // copies of the links
+	GAUGE_GROUP const *const link1 = &l1, *const link2 = &l2, *const link3 = &l3;
 	GAUGE_GROUP link12, stap, topo_stap, topo_M, aux;
 	double complex factor;
 
@@ -152,8 +152,8 @@ void calcstaples_with_topo(Gauge_Conf const *const GC,
 	zero(&topo_M);
 
 	long const rpi = nnp(geo, r, i);
-	double const Zr = creal(GC->Z[r][param->d_n_planes]);
-	double const Zrpi = creal(GC->Z[rpi][param->d_n_planes]);
+	double const Zr = creal(ZF(GC->Z, r, param->d_n_planes, param));
+	double const Zrpi = creal(ZF(GC->Z, rpi, param->d_n_planes, param));
 
 	for(int l = i + 1; l < i + STDIM; l++)
 		{
@@ -166,10 +166,10 @@ void calcstaples_with_topo(Gauge_Conf const *const GC,
 		long const rpipj = nnp(geo, rpi, j);
 		long const rpimj = nnm(geo, rpi, j);
 
-		double const Zrpj = creal(GC->Z[rpj][param->d_n_planes]);
-		double const Zrmj = creal(GC->Z[rmj][param->d_n_planes]);
-		double const Zrpipj = creal(GC->Z[rpipj][param->d_n_planes]);
-		double const Zrpimj = creal(GC->Z[rpimj][param->d_n_planes]);
+		double const Zrpj = creal(ZF(GC->Z, rpj, param->d_n_planes, param));
+		double const Zrmj = creal(ZF(GC->Z, rmj, param->d_n_planes, param));
+		double const Zrpipj = creal(ZF(GC->Z, rpipj, param->d_n_planes, param));
+		double const Zrpimj = creal(ZF(GC->Z, rpimj, param->d_n_planes, param));
 
 		GAUGE_GROUP const *CAr = &(GC->clover_array[r][sood0][sood1]);
 		GAUGE_GROUP const *CArpi = &(GC->clover_array[rpi][sood0][sood1]);
@@ -192,9 +192,9 @@ void calcstaples_with_topo(Gauge_Conf const *const GC,
 		//
 
 		// non-topo staple
-		link1 = &(GC->lattice[rpi][j]); // link1 = (1)
-		link2 = &(GC->lattice[rpj][i]); // link2 = (2)
-		link3 = &(GC->lattice[r][j]);   // link3 = (3)
+		load_link(&l1, LINK(GC->lattice, rpi, j, param)); // link1 = (1)
+		load_link(&l2, LINK(GC->lattice, rpj, i, param)); // link2 = (2)
+		load_link(&l3, LINK(GC->lattice, r, j, param));   // link3 = (3)
 
 		times_dag2(&link12, link1, link2); // link12 = link1 * link2^{dag}
 		times_dag2(&stap, &link12, link3);  // stap = link12 * link3^{dag}
@@ -223,9 +223,9 @@ void calcstaples_with_topo(Gauge_Conf const *const GC,
 		plus_equal(&topo_stap, &aux);
 
 		// twist modification (clockwise plaquette)
-		factor = GC->Z[r][dirs_to_si(i, j)];     // Z_\mu\nu(x)
-		times_equal_complex(&topo_stap, factor); // Z_\mu\nu(x) * topo_staple
-		times_equal_complex(&stap, factor);      // Z_\mu\nu(x) * staple
+		factor = ZF(GC->Z, r, dirs_to_si(i, j), param); // Z_\mu\nu(x)
+		times_equal_complex(&topo_stap, factor);        // Z_\mu\nu(x) * topo_staple
+		times_equal_complex(&stap, factor);             // Z_\mu\nu(x) * staple
 
 		// accumulate M and topo_M
 		plus_equal(M, &stap);
@@ -245,9 +245,9 @@ void calcstaples_with_topo(Gauge_Conf const *const GC,
 		//
 
 		// non-topo staple
-		link1 = &(GC->lattice[rpimj][j]); // link1 = (1)
-		link2 = &(GC->lattice[rmj][i]);   // link2 = (2)
-		link3 = &(GC->lattice[rmj][j]);   // link3 = (3)
+		load_link(&l1, LINK(GC->lattice, rpimj, j, param)); // link1 = (1)
+		load_link(&l2, LINK(GC->lattice, rmj, i, param));   // link2 = (2)
+		load_link(&l3, LINK(GC->lattice, rmj, j, param));   // link3 = (3)
 
 		times_dag12(&link12, link1, link2); // link12 = link1^{dag} * link2^{dag}
 		times(&stap, &link12, link3);        // stap = link12 * link3
@@ -276,9 +276,9 @@ void calcstaples_with_topo(Gauge_Conf const *const GC,
 		plus_equal(&topo_stap, &aux);
 
 		// twist modification (anticlockwise plaquette)
-		factor = GC->Z[rmj][dirs_to_si(j, i)];   // Z_\nu\mu(x-\nu) = conj(Z_\mu\nu(x-\nu))
-		times_equal_complex(&topo_stap, factor); // Z_\nu\mu(x-\nu) * topo_staple
-		times_equal_complex(&stap, factor);      // Z_\nu\mu(x-\nu) * staple
+		factor = ZF(GC->Z, rmj, dirs_to_si(j, i), param); // Z_\nu\mu(x-\nu) = conj(Z_\mu\nu(x-\nu))
+		times_equal_complex(&topo_stap, factor);          // Z_\nu\mu(x-\nu) * topo_staple
+		times_equal_complex(&stap, factor);               // Z_\nu\mu(x-\nu) * staple
 
 		// accumulate M and topo_M (with minus sign from definition of topological charge)
 		plus_equal(M, &stap);
@@ -427,8 +427,7 @@ void calcstaples_wilson_with_defect(Gauge_Conf const *const GC,
 	long const rpi = nnp(geo, r, i);
 	double const c_def = replica_defect_coeff(GC, param); // boundary condition coefficient on the defect
 
-	// links read in place and staples accumulated with their factor without a temporary matrix (fewer temporaries
-	// per thread on the GPU)
+	// staples accumulated with their factor without a temporary matrix (fewer temporaries per thread on the GPU)
 	for(int l = i + 1; l < i + STDIM; l++)
 		{
 		int const j = l % STDIM;
@@ -452,8 +451,8 @@ void calcstaples_wilson_with_defect(Gauge_Conf const *const GC,
 
 		// staple: link12 = (1) * (2)^{dag}, M += K_\mu\nu(x) * Z_\mu\nu(x) * link12 * (3)^{dag}
 		// (boundary condition and twist, clockwise plaquette)
-		times_dag2(&link12, &(GC->lattice[rpi][j]), &(GC->lattice[rpj][i]));
-		plus_equal_times_dag2_complex(M, &link12, &(GC->lattice[r][j]), plaquette_defect_coeff(geo, param, r, rpi, rpj, i, j, c_def) * GC->Z[r][dirs_to_si(i, j)]);
+		times_dag2_lff(&link12, LINK(GC->lattice, rpi, j, param), LINK(GC->lattice, rpj, i, param));
+		plus_equal_times_dag2_complex_llf(M, &link12, LINK(GC->lattice, r, j, param),plaquette_defect_coeff(geo, param, r, rpi, rpj, i, j, c_def) * ZF(GC->Z, r, dirs_to_si(i, j), param));
 
 		//
 		//    i ^
@@ -470,8 +469,8 @@ void calcstaples_wilson_with_defect(Gauge_Conf const *const GC,
 
 		// staple: link12 = (1)^{dag} * (2)^{dag}, M += K_\mu\nu(x-\nu) * Z_\nu\mu(x-\nu) * link12 * (3)
 		// (boundary condition and twist, anticlockwise plaquette)
-		times_dag12(&link12, &(GC->lattice[rpimj][j]), &(GC->lattice[rmj][i]));
-		plus_equal_times_complex(M, &link12, &(GC->lattice[rmj][j]), plaquette_defect_coeff(geo, param, rmj, rpimj, r, i, j, c_def) * GC->Z[rmj][dirs_to_si(j, i)]);
+		times_dag12_lff(&link12, LINK(GC->lattice, rpimj, j, param), LINK(GC->lattice, rmj, i, param));
+		plus_equal_times_complex_llf(M, &link12, LINK(GC->lattice, rmj, j, param),plaquette_defect_coeff(geo, param, rmj, rpimj, r, i, j, c_def) * ZF(GC->Z, rmj, dirs_to_si(j, i), param));
 		}
 	}
 
@@ -501,7 +500,8 @@ void calcstaples_with_topo_with_defect(Gauge_Conf const *const GC,
 	// Q_{\mu\nu} is the clover on the plane (\mu,\nu)
 	// GC->clover_array[r][mu][nu] = (Q - Q^{dag})_{\mu\nu}(r)
 
-	GAUGE_GROUP const *link1, *link2, *link3; // links read in place (no copies)
+	GAUGE_GROUP l1, l2, l3;                                          // copies of the links
+	GAUGE_GROUP const *const link1 = &l1, *const link2 = &l2, *const link3 = &l3;
 	GAUGE_GROUP link12, stap, topo_stap, topo_M, aux;
 
 	double const topo_staple_coeff = (param->d_theta) * ((double) NCOLOR) / (param->d_beta * 128.0 * PI * PI);
@@ -512,8 +512,8 @@ void calcstaples_with_topo_with_defect(Gauge_Conf const *const GC,
 
 	long const rpi = nnp(geo, r, i);
 	double const c_def = replica_defect_coeff(GC, param); // boundary condition coefficient on the defect
-	double const Zr = creal(GC->Z[r][param->d_n_planes]);
-	double const Zrpi = creal(GC->Z[rpi][param->d_n_planes]);
+	double const Zr = creal(ZF(GC->Z, r, param->d_n_planes, param));
+	double const Zrpi = creal(ZF(GC->Z, rpi, param->d_n_planes, param));
 
 	for(int l = i + 1; l < i + STDIM; l++)
 		{
@@ -526,10 +526,10 @@ void calcstaples_with_topo_with_defect(Gauge_Conf const *const GC,
 		long const rpipj = nnp(geo, rpi, j);
 		long const rpimj = nnm(geo, rpi, j);
 
-		double const Zrpj = creal(GC->Z[rpj][param->d_n_planes]);
-		double const Zrmj = creal(GC->Z[rmj][param->d_n_planes]);
-		double const Zrpipj = creal(GC->Z[rpipj][param->d_n_planes]);
-		double const Zrpimj = creal(GC->Z[rpimj][param->d_n_planes]);
+		double const Zrpj = creal(ZF(GC->Z, rpj, param->d_n_planes, param));
+		double const Zrmj = creal(ZF(GC->Z, rmj, param->d_n_planes, param));
+		double const Zrpipj = creal(ZF(GC->Z, rpipj, param->d_n_planes, param));
+		double const Zrpimj = creal(ZF(GC->Z, rpimj, param->d_n_planes, param));
 
 		GAUGE_GROUP const *CAr = &(GC->clover_array[r][sood0][sood1]);
 		GAUGE_GROUP const *CArpi = &(GC->clover_array[rpi][sood0][sood1]);
@@ -552,9 +552,9 @@ void calcstaples_with_topo_with_defect(Gauge_Conf const *const GC,
 		//
 
 		// non-topo staple
-		link1 = &(GC->lattice[rpi][j]); // link1 = (1)
-		link2 = &(GC->lattice[rpj][i]); // link2 = (2)
-		link3 = &(GC->lattice[r][j]);   // link3 = (3)
+		load_link(&l1, LINK(GC->lattice, rpi, j, param)); // link1 = (1)
+		load_link(&l2, LINK(GC->lattice, rpj, i, param)); // link2 = (2)
+		load_link(&l3, LINK(GC->lattice, r, j, param));   // link3 = (3)
 
 		times_dag2(&link12, link1, link2); // link12 = link1 * link2^{dag}
 		times_dag2(&stap, &link12, link3);  // stap = link12 * link3^{dag}
@@ -583,10 +583,10 @@ void calcstaples_with_topo_with_defect(Gauge_Conf const *const GC,
 		plus_equal(&topo_stap, &aux);
 
 		// boundary condition (only affects non-topo staple) and twist (clockwise plaquette) modification
-		factor = GC->Z[r][dirs_to_si(i, j)];                                         // Z_\mu\nu(x)
-		times_equal_complex(&topo_stap, factor);                                     // Z_\mu\nu(x) * topo_staple
-		factor *= plaquette_defect_coeff(geo, param, r, rpi, rpj, i, j, c_def);      // *= K_\mu\nu(x)
-		times_equal_complex(&stap, factor);                                          // K_\mu\nu(x) * Z_\mu\nu(x) * staple
+		factor = ZF(GC->Z, r, dirs_to_si(i, j), param);                         // Z_\mu\nu(x)
+		times_equal_complex(&topo_stap, factor);                                // Z_\mu\nu(x) * topo_staple
+		factor *= plaquette_defect_coeff(geo, param, r, rpi, rpj, i, j, c_def); // *= K_\mu\nu(x)
+		times_equal_complex(&stap, factor);                                     // K_\mu\nu(x) * Z_\mu\nu(x) * staple
 
 		// accumulate M and topo_M
 		plus_equal(M, &stap);
@@ -606,9 +606,9 @@ void calcstaples_with_topo_with_defect(Gauge_Conf const *const GC,
 		//
 
 		// non-topo staple
-		link1 = &(GC->lattice[rpimj][j]); // link1 = (1)
-		link2 = &(GC->lattice[rmj][i]);   // link2 = (2)
-		link3 = &(GC->lattice[rmj][j]);   // link3 = (3)
+		load_link(&l1, LINK(GC->lattice, rpimj, j, param)); // link1 = (1)
+		load_link(&l2, LINK(GC->lattice, rmj, i, param));   // link2 = (2)
+		load_link(&l3, LINK(GC->lattice, rmj, j, param));   // link3 = (3)
 
 		times_dag12(&link12, link1, link2); // link12 = link1^{dag} * link2^{dag}
 		times(&stap, &link12, link3);        // stap = link12 * link3
@@ -637,10 +637,10 @@ void calcstaples_with_topo_with_defect(Gauge_Conf const *const GC,
 		plus_equal(&topo_stap, &aux);
 
 		// boundary condition (only affects non-topo staple) and twist (anticlockwise plaquette) modification
-		factor = GC->Z[rmj][dirs_to_si(j, i)];                                           // Z_\nu\mu(x-\nu) = conj(Z_\mu\nu(x-\nu))
-		times_equal_complex(&topo_stap, factor);                                         // Z_\nu\mu(x-\nu) * topo_staple
-		factor *= plaquette_defect_coeff(geo, param, rmj, rpimj, r, i, j, c_def);        // *= K_\mu\nu(x-\nu)
-		times_equal_complex(&stap, factor);                                              // K_\mu\nu(x-\nu) * Z_\nu\mu(x-\nu) * staple
+		factor = ZF(GC->Z, rmj, dirs_to_si(j, i), param);                         // Z_\nu\mu(x-\nu) = conj(Z_\mu\nu(x-\nu))
+		times_equal_complex(&topo_stap, factor);                                  // Z_\nu\mu(x-\nu) * topo_staple
+		factor *= plaquette_defect_coeff(geo, param, rmj, rpimj, r, i, j, c_def); // *= K_\mu\nu(x-\nu)
+		times_equal_complex(&stap, factor);                                       // K_\mu\nu(x-\nu) * Z_\nu\mu(x-\nu) * staple
 
 		// accumulate M and topo_M (with minus sign from definition of topological charge)
 		plus_equal(M, &stap);
@@ -678,7 +678,7 @@ void heatbath(Gauge_Conf *const GC,
 	calcstaples_with_topo(GC, geo, param, r, i, &stap);
 	#endif
 
-	single_heatbath(&(GC->lattice[r][i]), &stap, param, RNG_SITE(GC, r));
+	single_heatbath_fl(LINK(GC->lattice, r, i, param), &stap, param, RNG_SITE(GC, r));
 	}
 
 
@@ -703,7 +703,7 @@ void overrelaxation(Gauge_Conf *const GC,
 	calcstaples_with_topo(GC, geo, param, r, i, &stap);
 	#endif
 
-	single_overrelaxation(&(GC->lattice[r][i]), &stap, RNG_SITE(GC, r));
+	single_overrelaxation_fl(LINK(GC->lattice, r, i, param), &stap, RNG_SITE(GC, r));
 	}
 
 
@@ -731,8 +731,11 @@ double delta_action(Gauge_Conf const *const GC,
 		calcstaples_wilson(GC, geo, param, r, i, &stap2);
 
 		// compute action
-		times_equal(&stap1, &(aux.lattice[r][i]));
-		times_equal(&stap2, &(GC->lattice[r][i]));
+		GAUGE_GROUP link1, link2;
+		load_link(&link1, LINK(aux.lattice, r, i, param));
+		load_link(&link2, LINK(GC->lattice, r, i, param));
+		times_equal(&stap1, &link1);
+		times_equal(&stap2, &link2);
 		res1 += retr(&stap1);
 		res2 += retr(&stap2);
 		}
@@ -764,8 +767,11 @@ int metropolis(Gauge_Conf *const GC,
 
 	rng_t *const rng = RNG_SITE(GC, r);
 
+	GAUGE_GROUP link;
+	load_link(&link, LINK(GC->lattice, r, i, param));
+
 	// compute old action
-	times(&tmp_matrix, &(GC->lattice[r][i]), &stap);
+	times(&tmp_matrix, &link, &stap);
 	action_old = param->d_beta * (1.0 - retr(&tmp_matrix));
 
 	// compute the new link
@@ -776,11 +782,11 @@ int metropolis(Gauge_Conf *const GC,
 	unitarize(&rnd_matrix); // rnd_matrix = Proj_on_the_group[ 1 + epsilon_metro*random_matrix ]
 	if(casuale(rng) < 0.5)
 		{
-		times(&new_link, &rnd_matrix, &(GC->lattice[r][i]));
+		times(&new_link, &rnd_matrix, &link);
 		}
 	else
 		{
-		times_dag1(&new_link, &rnd_matrix, &(GC->lattice[r][i]));
+		times_dag1(&new_link, &rnd_matrix, &link);
 		}
 
 	// new action
@@ -790,7 +796,7 @@ int metropolis(Gauge_Conf *const GC,
 	int acc = 0;
 	if(casuale(rng) < exp(action_old - action_new))
 		{
-		equal(&(GC->lattice[r][i]), &new_link);
+		store_link(LINK(GC->lattice, r, i, param), &new_link);
 		acc = 1;
 		}
 
@@ -821,7 +827,9 @@ int metropolis_with_tracedef(Gauge_Conf *const GC,
 	#else
 	calcstaples_with_topo(GC, geo, param, r, i, &stap_w);
 	#endif
-	times(&tmp_matrix, &(GC->lattice[r][i]), &stap_w);
+	GAUGE_GROUP link;
+	load_link(&link, LINK(GC->lattice, r, i, param));
+	times(&tmp_matrix, &link, &stap_w);
 	action_old = param->d_beta * (1.0 - retr(&tmp_matrix));
 	if(i == 0) // just if we are updating a temporal link
 		{
@@ -829,7 +837,7 @@ int metropolis_with_tracedef(Gauge_Conf *const GC,
 		calcstaples_tracedef(GC, geo, param, r, i, &stap_td);
 
 		// trace deformation contribution to action_old
-		times(&poly, &(GC->lattice[r][i]), &stap_td);
+		times(&poly, &link, &stap_td);
 		one(&tmp_matrix);
 		for(int j = 0; j < NCOLOR / 2; j++)
 			{
@@ -849,11 +857,11 @@ int metropolis_with_tracedef(Gauge_Conf *const GC,
 	unitarize(&rnd_matrix); // rnd_matrix = Proj_on_the_group[ 1 + epsilon_metro*random_matrix ]
 	if(casuale(rng) < 0.5)
 		{
-		times(&new_link, &rnd_matrix, &(GC->lattice[r][i]));
+		times(&new_link, &rnd_matrix, &link);
 		}
 	else
 		{
-		times_dag1(&new_link, &rnd_matrix, &(GC->lattice[r][i]));
+		times_dag1(&new_link, &rnd_matrix, &link);
 		}
 
 	// compute the new action
@@ -876,7 +884,7 @@ int metropolis_with_tracedef(Gauge_Conf *const GC,
 	int acc = 0;
 	if(casuale(rng) < exp(action_old - action_new))
 		{
-		equal(&(GC->lattice[r][i]), &new_link);
+		store_link(LINK(GC->lattice, r, i, param), &new_link);
 		acc = 1;
 		}
 
@@ -905,7 +913,7 @@ void heatbath_with_defect(Gauge_Conf *const GC,
 	calcstaples_with_topo_with_defect(GC, geo, param, r, i, &stap);
 	#endif
 
-	single_heatbath(&(GC->lattice[r][i]), &stap, param, RNG_SITE(GC, r));
+	single_heatbath_fl(LINK(GC->lattice, r, i, param), &stap, param, RNG_SITE(GC, r));
 	}
 
 
@@ -930,7 +938,7 @@ void overrelaxation_with_defect(Gauge_Conf *const GC,
 	calcstaples_with_topo_with_defect(GC, geo, param, r, i, &stap);
 	#endif
 
-	single_overrelaxation(&(GC->lattice[r][i]), &stap, RNG_SITE(GC, r));
+	single_overrelaxation_fl(LINK(GC->lattice, r, i, param), &stap, RNG_SITE(GC, r));
 	}
 
 
@@ -1262,7 +1270,7 @@ static void accept_or_restore_replica(Gauge_Conf *const GC, Geometry const *cons
 	for(int j = 0; j < Nr; j++)
 		{
 		if(hierarc_level < 0) accept_or_restore_gauge_conf_device(&(GC[j]), param, acc[j]);
-		else accept_or_restore_gauge_conf_rectangle_device(&(GC[j]), hierarc_level, rect_aux, acc[j]);
+		else accept_or_restore_gauge_conf_rectangle_device(&(GC[j]), param, hierarc_level, rect_aux, acc[j]);
 		}
 	free(acc);
 	}
@@ -1423,7 +1431,7 @@ static void cooling_sites_parallel(Gauge_Conf *const GC, Geometry const *const g
 		long const r = geo->d_sip_to_si[s];
 		GAUGE_GROUP staple;
 		calcstaples_wilson(GC, geo, param, r, dir, &staple);
-		cool(&(GC->lattice[r][dir]), &staple);
+		cool_fl(LINK(GC->lattice, r, dir, param), &staple);
 		}
 	}
 
@@ -1447,7 +1455,7 @@ static void cooling_border_sites(Gauge_Conf *const GC, Geometry const *const geo
 		long const r = geo->d_sip_to_si[s];
 		GAUGE_GROUP staple;
 		calcstaples_wilson(GC, geo, param, r, dir, &staple);
-		cool(&(GC->lattice[r][dir]), &staple);
+		cool_fl(LINK(GC->lattice, r, dir, param), &staple);
 		}
 	}
 
@@ -1483,7 +1491,7 @@ void cooling_lex_site_lex_dir(Gauge_Conf *const GC,
 			{
 			GAUGE_GROUP staple;
 			calcstaples_wilson(GC, geo, param, r_lex, dir, &staple);
-			cool(&(GC->lattice[r_lex][dir]), &staple);
+			cool_fl(LINK(GC->lattice, r_lex, dir, param), &staple);
 			}
 		}
 	}
@@ -1501,7 +1509,7 @@ void cooling_lex_dir_lex_site(Gauge_Conf *const GC,
 			GAUGE_GROUP staple;
 			long const r_lex = si_to_lex(r, param);
 			calcstaples_wilson(GC, geo, param, r_lex, dir, &staple);
-			cool(&(GC->lattice[r_lex][dir]), &staple);
+			cool_fl(LINK(GC->lattice, r_lex, dir, param), &staple);
 			}
 		}
 	}
@@ -1640,7 +1648,7 @@ void cooling(Gauge_Conf *const GC,
 		{
 		long const r = s % (param->d_volume);
 		int const dir = (int) ((s - r) / (param->d_volume));
-		unitarize(&(GC->lattice[r][dir]));
+		unitarize_f(LINK(GC->lattice, r, dir, param));
 		}
 
 	if(seq_on_host)
@@ -1674,7 +1682,7 @@ void cooling_with_defect(Gauge_Conf *const GC,
 				long const r = geo->d_sip_to_si[s];
 				GAUGE_GROUP staple;
 				calcstaples_wilson_with_defect(GC, geo, param, r, dir, &staple);
-				cool(&(GC->lattice[r][dir]), &staple);
+				cool_fl(LINK(GC->lattice, r, dir, param), &staple);
 				}
 
 			#ifdef OPENMP_MODE
@@ -1685,7 +1693,7 @@ void cooling_with_defect(Gauge_Conf *const GC,
 				long const r = geo->d_sip_to_si[s];
 				GAUGE_GROUP staple;
 				calcstaples_wilson_with_defect(GC, geo, param, r, dir, &staple);
-				cool(&(GC->lattice[r][dir]), &staple);
+				cool_fl(LINK(GC->lattice, r, dir, param), &staple);
 				}
 
 			for(long s = even_volume; s < volume; s++)
@@ -1693,7 +1701,7 @@ void cooling_with_defect(Gauge_Conf *const GC,
 				long const r = geo->d_sip_to_si[s];
 				GAUGE_GROUP staple;
 				calcstaples_wilson_with_defect(GC, geo, param, r, dir, &staple);
-				cool(&(GC->lattice[r][dir]), &staple);
+				cool_fl(LINK(GC->lattice, r, dir, param), &staple);
 				}
 			}
 		}
@@ -1706,7 +1714,7 @@ void cooling_with_defect(Gauge_Conf *const GC,
 		{
 		long const r = s % (param->d_volume);
 		int const dir = (int) ((s - r) / (param->d_volume));
-		unitarize(&(GC->lattice[r][dir]));
+		unitarize_f(LINK(GC->lattice, r, dir, param));
 		}
 	}
 
@@ -1733,7 +1741,7 @@ void hierarchical_cooling(Gauge_Conf *const GC,
 				GAUGE_GROUP staple;
 				long const r = (cooling_rect[k]).rect_sites[n];
 				calcstaples_wilson(GC, geo, param, r, dir, &staple);
-				cool(&(GC->lattice[r][dir]), &staple);
+				cool_fl(LINK(GC->lattice, r, dir, param), &staple);
 				}
 
 			#ifdef OPENMP_MODE
@@ -1744,7 +1752,7 @@ void hierarchical_cooling(Gauge_Conf *const GC,
 				GAUGE_GROUP staple;
 				long const r = (cooling_rect[k]).rect_sites[n];
 				calcstaples_wilson(GC, geo, param, r, dir, &staple);
-				cool(&(GC->lattice[r][dir]), &staple);
+				cool_fl(LINK(GC->lattice, r, dir, param), &staple);
 				}
 			}
 		}
@@ -1759,7 +1767,7 @@ void hierarchical_cooling(Gauge_Conf *const GC,
 		long const s = n % ((cooling_rect[k]).d_vol_rect);
 		long const r = (cooling_rect[k]).rect_sites[s];
 		int const dir = (int) ((n - s) / ((cooling_rect[k]).d_vol_rect));
-		unitarize(&(GC->lattice[r][dir]));
+		unitarize_f(LINK(GC->lattice, r, dir, param));
 		}
 	}
 
@@ -1806,7 +1814,7 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 		{
 		long const r = s % (param->d_volume);
 		int const i = (int) ((s - r) / (param->d_volume));
-		equal(&(ma->lattice_aux[0][r][i]), &(GC->lattice[r][i]));
+		copy_link(LINK(ma->lattice_aux[0], r, i, param), LINK(GC->lattice, r, i, param));
 		}
 
 	// now GC = lattice0 = W_0, lattice1 = uninitialized
@@ -1822,13 +1830,13 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 		int const dir = (int) ((s - r) / (param->d_volume));
 		GAUGE_GROUP staple, aux, link;
 
-		calcstaples_wilson(helper, geo, param, r, dir, &staple); // staple   = staple(W_0)
-		equal(&link, &(ma->lattice_aux[0][r][dir]));             // link     = link(W_0)
-		times(&aux, &link, &staple);                             // aux      = force(W_0)
-		times_equal_real(&aux, -dt / 4.0);                       // aux      = -1/4*dt*force(W_0) = 1/4*Z_0
-		equal(&(ma->lattice_aux[1][r][dir]), &aux);              // lattice1 = 1/4*Z_0
-		taexp(&aux);                                             // aux      = exp(1/4*Z_0)
-		times(&(GC->lattice[r][dir]), &aux, &link);              // GC       = exp(1/4*Z_0)*W_0 = W_1
+		calcstaples_wilson(helper, geo, param, r, dir, &staple);   // staple   = staple(W_0)
+		load_link(&link, LINK(ma->lattice_aux[0], r, dir, param)); // link     = link(W_0)
+		times(&aux, &link, &staple);                               // aux      = force(W_0)
+		times_equal_real(&aux, -dt / 4.0);                         // aux      = -1/4*dt*force(W_0) = 1/4*Z_0
+		store_link(LINK(ma->lattice_aux[1], r, dir, param), &aux); // lattice1 = 1/4*Z_0
+		taexp(&aux);                                               // aux      = exp(1/4*Z_0)
+		times_fll(LINK(GC->lattice, r, dir, param), &aux, &link);  // GC       = exp(1/4*Z_0)*W_0 = W_1
 		}
 
 	// now GC = W_1, lattice0 = W_0, lattice1 = 1/4*Z_0
@@ -1844,14 +1852,14 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 		int const dir = (int) ((s - r) / (param->d_volume));
 		GAUGE_GROUP staple, aux, link;
 
-		calcstaples_wilson(GC, geo, param, r, dir, &staple);                     // staple   = staple(W_1)
-		equal(&link, &(GC->lattice[r][dir]));                                    // link     = link(W_1)
-		times(&aux, &link, &staple);                                             // aux      = force(W_1)
-		times_equal_real(&aux, -dt * 8.0 / 9.0);                                 // aux      = -8/9*dt*force(W_1) = 8/9*Z_1
-		minus_equal_times_real(&aux, &(ma->lattice_aux[1][r][dir]), 17.0 / 9.0); // aux      = 8/9*Z_1 - 17/36*Z_0
-		equal(&(ma->lattice_aux[1][r][dir]), &aux);                              // lattice1 = 8/9*Z_1 - 17/36*Z_0
-		taexp(&aux);                                                             // aux      = exp(8/9*Z_1 - 17/36*Z_0)
-		times(&(ma->lattice_aux[0][r][dir]), &aux, &link);                       // lattice0 = exp(8/9*Z_1 - 17/36*Z_0)*W_1 = W_2
+		calcstaples_wilson(GC, geo, param, r, dir, &staple);                                  // staple   = staple(W_1)
+		load_link(&link, LINK(GC->lattice, r, dir, param));                                   // link     = link(W_1)
+		times(&aux, &link, &staple);                                                          // aux      = force(W_1)
+		times_equal_real(&aux, -dt * 8.0 / 9.0);                                              // aux      = -8/9*dt*force(W_1) = 8/9*Z_1
+		minus_equal_times_real_lf(&aux, LINK(ma->lattice_aux[1], r, dir, param), 17.0 / 9.0); // aux      = 8/9*Z_1 - 17/36*Z_0
+		store_link(LINK(ma->lattice_aux[1], r, dir, param), &aux);                            // lattice1 = 8/9*Z_1 - 17/36*Z_0
+		taexp(&aux);                                                                          // aux      = exp(8/9*Z_1 - 17/36*Z_0)
+		times_fll(LINK(ma->lattice_aux[0], r, dir, param), &aux, &link);                      // lattice0 = exp(8/9*Z_1 - 17/36*Z_0)*W_1 = W_2
 		}
 
 	// now GC = W_1, lattice0 = W_2, lattice1 = 8/9*Z_1-17/36*Z_0
@@ -1867,14 +1875,14 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 		int const dir = (int) ((s - r) / (param->d_volume));
 		GAUGE_GROUP staple, aux, link;
 
-		calcstaples_wilson(helper, geo, param, r, dir, &staple); // staple = staple(W_2)
-		equal(&link, &(ma->lattice_aux[0][r][dir]));             // link   = link(W_2)
-		times(&aux, &link, &staple);                             // aux    = force(W_2)
-		times_equal_real(&aux, -dt * 3.0 / 4.0);                 // aux    = -3/4*dt*force(W_2) = 3/4*Z_2
-		minus_equal(&aux, &(ma->lattice_aux[1][r][dir]));        // aux    = 3/4*Z_2 - 8/9*Z_1 + 17/36*Z_0
-		taexp(&aux);                                             // aux    = exp(3/4*Z_2 - 8/9*Z_1 + 17/36*Z_0)
-		times(&(GC->lattice[r][dir]), &aux, &link);              // GC     = exp(3/4*Z_2 - 8/9*Z_1 + 17/36*Z_0)*W_2 = W_3
-		unitarize(&(GC->lattice[r][dir]));
+		calcstaples_wilson(helper, geo, param, r, dir, &staple);       // staple = staple(W_2)
+		load_link(&link, LINK(ma->lattice_aux[0], r, dir, param));     // link   = link(W_2)
+		times(&aux, &link, &staple);                                   // aux    = force(W_2)
+		times_equal_real(&aux, -dt * 3.0 / 4.0);                       // aux    = -3/4*dt*force(W_2) = 3/4*Z_2
+		minus_equal_lf(&aux, LINK(ma->lattice_aux[1], r, dir, param)); // aux    = 3/4*Z_2 - 8/9*Z_1 + 17/36*Z_0
+		taexp(&aux);                                                   // aux    = exp(3/4*Z_2 - 8/9*Z_1 + 17/36*Z_0)
+		times_fll(LINK(GC->lattice, r, dir, param), &aux, &link);      // GC     = exp(3/4*Z_2 - 8/9*Z_1 + 17/36*Z_0)*W_2 = W_3
+		unitarize_f(LINK(GC->lattice, r, dir, param));
 		}
 	// now GC = W_3, lattice0 = W_2, lattice1 = 8/9*Z_1-17/36*Z_0
 	}
@@ -1904,8 +1912,8 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		{
 		long const r = s % (param->d_volume);
 		int const i = (int) ((s - r) / (param->d_volume));
-		equal(&(ma->lattice_aux[0][r][i]), &(GC->lattice[r][i]));
-		equal(&(ma->lattice_aux[3][r][i]), &(GC->lattice[r][i]));
+		copy_link(LINK(ma->lattice_aux[0], r, i, param), LINK(GC->lattice, r, i, param));
+		copy_link(LINK(ma->lattice_aux[3], r, i, param), LINK(GC->lattice, r, i, param));
 		}
 
 	// now GC = lattice0 = lattice3 = W_0, lattice1 = lattice2 = uninitialized
@@ -1921,14 +1929,14 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		int const dir = (int) ((s - r) / (param->d_volume));
 		GAUGE_GROUP staple, aux, link;
 
-		calcstaples_wilson(helper, geo, param, r, dir, &staple); // staple   = staple(W_0)
-		equal(&link, &(ma->lattice_aux[0][r][dir]));             // link     = link(W_0)
-		times(&aux, &link, &staple);                             // aux      = force(W_0)
-		times_equal_real(&aux, -dt);                             // aux      = -dt*force(W_0) = Z_0
-		equal(&(ma->lattice_aux[1][r][dir]), &aux);              // lattice1 = Z_0
-		times_equal_real(&aux, 1.0 / 4.0);                       // aux      = 1/4*Z_0
-		taexp(&aux);                                             // aux      = exp(1/4*Z_0)
-		times(&(GC->lattice[r][dir]), &aux, &link);              // GC       = exp(1/4*Z_0)*W_0 = W_1
+		calcstaples_wilson(helper, geo, param, r, dir, &staple);   // staple   = staple(W_0)
+		load_link(&link, LINK(ma->lattice_aux[0], r, dir, param)); // link     = link(W_0)
+		times(&aux, &link, &staple);                               // aux      = force(W_0)
+		times_equal_real(&aux, -dt);                               // aux      = -dt*force(W_0) = Z_0
+		store_link(LINK(ma->lattice_aux[1], r, dir, param), &aux); // lattice1 = Z_0
+		times_equal_real(&aux, 1.0 / 4.0);                         // aux      = 1/4*Z_0
+		taexp(&aux);                                               // aux      = exp(1/4*Z_0)
+		times_fll(LINK(GC->lattice, r, dir, param), &aux, &link);  // GC       = exp(1/4*Z_0)*W_0 = W_1
 		}
 
 	// now GC = W_1, lattice0 = lattice3 = W_0, lattice1 = Z_0, lattice2 = uninitialized
@@ -1945,21 +1953,21 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		GAUGE_GROUP staple, aux, aux2, link;
 
 		calcstaples_wilson(GC, geo, param, r, dir, &staple); // staple = staple(W_1)
-		equal(&link, &(GC->lattice[r][dir]));                // link   = link(W_1)
+		load_link(&link, LINK(GC->lattice, r, dir, param));  // link   = link(W_1)
 		times(&aux, &link, &staple);                         // aux    = force(W_1)
 		times_equal_real(&aux, -dt);                         // aux    = -dt*force(W_1) = Z_1
 		equal(&aux2, &aux);                                  // aux2   = Z_1
 
-		times_equal_real(&aux2, 2.0);                                               // aux2   = 2*Z_1
-		minus_equal(&aux2, &(ma->lattice_aux[1][r][dir]));                          // aux2   = 2*Z_1-Z_0
-		taexp(&aux2);                                                               // aux2   = exp(2*Z_1-Z_0)
-		times(&(ma->lattice_aux[2][r][dir]), &aux2, &(ma->lattice_aux[0][r][dir])); // lattice2 = exp(2*Z_1-Z_0)*W_0
+		times_equal_real(&aux2, 2.0);                                                                       // aux2   = 2*Z_1
+		minus_equal_lf(&aux2, LINK(ma->lattice_aux[1], r, dir, param));                                     // aux2   = 2*Z_1-Z_0
+		taexp(&aux2);                                                                                       // aux2   = exp(2*Z_1-Z_0)
+		times_flf(LINK(ma->lattice_aux[2], r, dir, param), &aux2, LINK(ma->lattice_aux[0], r, dir, param)); // lattice2 = exp(2*Z_1-Z_0)*W_0
 
-		times_equal_real(&aux, 8.0 / 9.0);                                        // aux      = 8/9*Z_1
-		minus_equal_times_real(&aux, &(ma->lattice_aux[1][r][dir]), 17.0 / 36.0); // aux      = 8/9*Z_1 - 17/36*Z_0
-		equal(&(ma->lattice_aux[1][r][dir]), &aux);                               // lattice1 = 8/9*Z_1 - 17/36*Z_0
-		taexp(&aux);                                                              // aux      = exp(8/9*Z_1 - 17/36*Z_0)
-		times(&(ma->lattice_aux[0][r][dir]), &aux, &link);                        // lattice0 = exp(8/9*Z_1 - 17/36*Z_0)*W_1 = W_2
+		times_equal_real(&aux, 8.0 / 9.0);                                                     // aux      = 8/9*Z_1
+		minus_equal_times_real_lf(&aux, LINK(ma->lattice_aux[1], r, dir, param), 17.0 / 36.0); // aux      = 8/9*Z_1 - 17/36*Z_0
+		store_link(LINK(ma->lattice_aux[1], r, dir, param), &aux);                             // lattice1 = 8/9*Z_1 - 17/36*Z_0
+		taexp(&aux);                                                                           // aux      = exp(8/9*Z_1 - 17/36*Z_0)
+		times_fll(LINK(ma->lattice_aux[0], r, dir, param), &aux, &link);                       // lattice0 = exp(8/9*Z_1 - 17/36*Z_0)*W_1 = W_2
 		}
 
 	// now GC = W_1, lattice0 = W_2, lattice1 = (8/9)Z_1-(17/36)Z_0, lattice2 = W'_2, lattice3 = W_0
@@ -1975,13 +1983,13 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		int const dir = (int) ((s - r) / (param->d_volume));
 		GAUGE_GROUP staple, aux, link;
 
-		calcstaples_wilson(helper, geo, param, r, dir, &staple); // staple = staple(W_2)
-		equal(&link, &(ma->lattice_aux[0][r][dir]));             // link   = link(W_2)
-		times(&aux, &link, &staple);                             // aux    = force(W_2)
-		times_equal_real(&aux, -dt * 3.0 / 4.0);                 // aux    = -3/4*dt*force(W_2) = 3/4*Z_2
-		minus_equal(&aux, &(ma->lattice_aux[1][r][dir]));        // aux    = (3/4)Z_2-(8/9)Z_1+(17/36)Z_0
-		taexp(&aux);                                             // aux    = exp((3/4)Z_2-(8/9)Z_1+(17/36)Z_0)
-		times(&(GC->lattice[r][dir]), &aux, &link);              // GC     = exp((3/4)Z_2-(8/9)Z_1+(17/36)Z_0)*W_2 = W_3
+		calcstaples_wilson(helper, geo, param, r, dir, &staple);       // staple = staple(W_2)
+		load_link(&link, LINK(ma->lattice_aux[0], r, dir, param));     // link   = link(W_2)
+		times(&aux, &link, &staple);                                   // aux    = force(W_2)
+		times_equal_real(&aux, -dt * 3.0 / 4.0);                       // aux    = -3/4*dt*force(W_2) = 3/4*Z_2
+		minus_equal_lf(&aux, LINK(ma->lattice_aux[1], r, dir, param)); // aux    = (3/4)Z_2-(8/9)Z_1+(17/36)Z_0
+		taexp(&aux);                                                   // aux    = exp((3/4)Z_2-(8/9)Z_1+(17/36)Z_0)
+		times_fll(LINK(GC->lattice, r, dir, param), &aux, &link);      // GC     = exp((3/4)Z_2-(8/9)Z_1+(17/36)Z_0)*W_2 = W_3
 		}
 
 	// now GC = W_3, lattice0 = W_2, lattice1 = (8/9)Z_1-(17/36)Z_0, lattice2 = W'_2, lattice3 = W_0
@@ -1998,10 +2006,10 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		long const r = s % (param->d_volume);
 		int const dir = (int) ((s - r) / (param->d_volume));
 
-		minus_equal(&(ma->lattice_aux[2][r][dir]), &(GC->lattice[r][dir]));
-		double const dist = norm(&(ma->lattice_aux[2][r][dir]));
+		minus_equal_ff(LINK(ma->lattice_aux[2], r, dir, param), LINK(GC->lattice, r, dir, param));
+		double const dist = norm_f(LINK(ma->lattice_aux[2], r, dir, param));
 		if(dist > max_loc) max_loc = dist;
-		unitarize(&(GC->lattice[r][dir]));
+		unitarize_f(LINK(GC->lattice, r, dir, param));
 		}
 	wait_device_queue(dev);
 
@@ -2049,7 +2057,7 @@ void gradflow_RKstep_adaptive(Gauge_Conf *const GC,
 			{
 			long const r = s % (param->d_volume);
 			int const i = (int) ((s - r) / (param->d_volume));
-			equal(&(GC->lattice[r][i]), &(ma->lattice_aux[3][r][i]));
+			copy_link(LINK(GC->lattice, r, i, param), LINK(ma->lattice_aux[3], r, i, param));
 			}
 		}
 
@@ -2106,13 +2114,13 @@ void gradflow_RKstep_adaptive_check(Gauge_Conf *const GC,
 	double dt_new, dth;
 
 	dth = *(dt) / 2;
-	equal_lattice(GC_reset->lattice, (GAUGE_GROUP const * const *) GC->lattice, param);
+	equal_lattice(GC_reset->lattice, GC->lattice, param);
 	double const dist_rk2dth_rk3dth_1 = gradflow_RKstep_adaptive_no_advance(GC, geo, param, t, &dth, &dt_new, accepted, meas_aux);
 	double const dist_rk2dth_rk3dth_2 = gradflow_RKstep_adaptive_no_advance(GC, geo, param, t, &dth, &dt_new, accepted, meas_aux);
-	equal_lattice(conf_rk3dth->lattice, (GAUGE_GROUP const * const *) GC->lattice, param);
-	equal_lattice(GC->lattice, (GAUGE_GROUP const * const *) GC_reset->lattice, param);
+	equal_lattice(conf_rk3dth->lattice, GC->lattice, param);
+	equal_lattice(GC->lattice, GC_reset->lattice, param);
 	double const dist_rk2dt_rk3dt = gradflow_RKstep_adaptive_no_advance(GC, geo, param, t, dt, &dt_new, accepted, meas_aux);
-	double const dist_rk3dth_rk3dt = lattice_max_dist((GAUGE_GROUP const * const *) GC->lattice, (GAUGE_GROUP const * const *) conf_rk3dth->lattice, param);
+	double const dist_rk3dth_rk3dt = lattice_max_dist(GC->lattice, conf_rk3dth->lattice, param);
 
 	fprintf(stdout, "%ld %d %18.12e %18.12e %18.12e\n", GC->update_index, *accepted, *t, *dt, dist_rk2dt_rk3dt);
 	fprintf(stdout, "%ld %d %18.12g %18.12g %18.12g %18.12g %18.12g %18.12g\n", GC->update_index, *accepted, *t, *dt, dist_rk2dt_rk3dt, dist_rk2dth_rk3dth_1, dist_rk2dth_rk3dth_2, dist_rk3dth_rk3dt);
@@ -2154,7 +2162,7 @@ void gradflow_RKstep_adaptive_debug(Gauge_Conf *const GC,
 	else
 		{
 		*accepted = 0;
-		equal_lattice(GC->lattice, (GAUGE_GROUP const * const *) meas_aux->lattice_aux[3], param);
+		equal_lattice(GC->lattice, meas_aux->lattice_aux[3], param);
 		*dt -= param->d_agf_meas_each;
 		}
 	}
@@ -2182,7 +2190,7 @@ void gradflow_RKstep_adaptive_debug2(Gauge_Conf *const GC,
 	else
 		{
 		*accepted = 0;
-		equal_lattice(GC->lattice, (GAUGE_GROUP const * const *) meas_aux->lattice_aux[3], param);
+		equal_lattice(GC->lattice, meas_aux->lattice_aux[3], param);
 		//*dt = *dt-param->d_agf_meas_each;
 		}
 	}
@@ -2213,12 +2221,12 @@ void ape_smearing(Gauge_Conf *const GC,
 					GAUGE_GROUP staple, link;
 
 					calcstaples_wilson(&helper1, geo, param, r, dir, &staple);
-					equal(&link, &(helper1.lattice[r][dir]));
+					load_link(&link, LINK(helper1.lattice, r, dir, param));
 					times_equal_real(&link, 1 - alpha);
 					times_equal_real(&staple, alpha / 6.0);
 					plus_equal_dag(&link, &staple);
 					unitarize(&link);
-					equal(&(GC->lattice[r][dir]), &link);
+					store_link(LINK(GC->lattice, r, dir, param), &link);
 					}
 				}
 			}
@@ -2234,12 +2242,12 @@ void ape_smearing(Gauge_Conf *const GC,
 					GAUGE_GROUP staple, link;
 
 					calcstaples_wilson(GC, geo, param, r, dir, &staple);
-					equal(&link, &(GC->lattice[r][dir]));
+					load_link(&link, LINK(GC->lattice, r, dir, param));
 					times_equal_real(&link, 1 - alpha);
 					times_equal_real(&staple, alpha / 6.0);
 					plus_equal_dag(&link, &staple);
 					unitarize(&link);
-					equal(&(helper1.lattice[r][dir]), &link);
+					store_link(LINK(helper1.lattice, r, dir, param), &link);
 					}
 				}
 			}

@@ -12,6 +12,7 @@
 #include "gauge_group.h"
 #include "geometry.h"
 #include "gparam.h"
+#include "link_layout.h"
 #include "tens_prod.h"
 
 
@@ -21,18 +22,19 @@ typedef struct Gauge_Conf
 	int replica_index; // index of the parallel tempering replica (defect coefficient), exchanged by the swaps
 	int device;        // device (index in g_dev) holding this configuration, fixed for the whole run
 
-	GAUGE_GROUP **lattice;       // [volume] [STDIM]
+	GAUGE_ELEM *lattice;         // links, blocked storage of include/link_layout.h: link (r, i) at LINK(lattice, r, i, param)
 	GAUGE_GROUP ***clover_array; // [volume] [STDIM] [STDIM]
 
-	// for the boundary conditions
-	double complex **Z; // Z [volume] [STDIM*(STDIM-1)+1], this factor implements twisted and open (including the bulk identification) boundary conditions
+	// for the boundary conditions: factor k of site r at ZF(Z, r, k, param), k < STDIM*(STDIM-1)+1, blocked storage
+	// of include/link_layout.h; this factor implements twisted and open (including the bulk identification) boundary conditions
+	double complex *Z;
 
 	// for tracking random translations
 	long translation[STDIM];
 
 	// auxiliary conf for Metropolis tests and translations
-	GAUGE_GROUP **lattice_copy; // copy of lattice
-	double complex **Z_copy;    // copy of boundary conditions
+	GAUGE_ELEM *lattice_copy; // copy of lattice
+	double complex *Z_copy;   // copy of boundary conditions
 
 	// for computing the polyakov loop correlator with multilevel
 	TensProd ***ml_polycorr; // [NLEVELS] [d_size[0]/d_ml_step[i]] [space_vol]
@@ -48,8 +50,8 @@ typedef struct Gauge_Conf
 
 	// for multicanonical update: store running charge, copy of lattice to be cooled, rectangles for topcharge
 	double stored_topcharge;
-	GAUGE_GROUP **lattice_cold;      // aux lattice to be cooled
-	GAUGE_GROUP **lattice_copy_cold; // aux lattice to be cooled
+	GAUGE_ELEM *lattice_cold;      // aux lattice to be cooled
+	GAUGE_ELEM *lattice_copy_cold; // aux lattice to be cooled
 
 	// for symmetrical cooling update: store a random permutation of spacetime directions and parity of sites updated first
 	int stdim_shuffle[STDIM];
@@ -153,7 +155,7 @@ typedef struct Meas_Utils
 	double *potential;
 
 	// for adaptive gradient flow
-	GAUGE_GROUP **lattice_aux[4]; // array of 4 lattices
+	GAUGE_ELEM *lattice_aux[4]; // array of 4 lattices (storage of include/link_layout.h)
 
 	// pointers to data files
 	FILE *datafilep;
@@ -192,21 +194,21 @@ void allocate_Z_with_copy(Gauge_Conf *GC,
 void allocate_clover_array(Gauge_Conf *GC,
                            GParam const *const param);
 
-void equal_lattice(GAUGE_GROUP *const *const lattice1,
-                   GAUGE_GROUP const *const *const lattice2,
+void equal_lattice(GAUGE_ELEM *const lattice1,
+                   GAUGE_ELEM const *const lattice2,
                    GParam const *const param);
 
-void equal_equal_lattice(GAUGE_GROUP *const *const lattice1,
-                         GAUGE_GROUP *const *const lattice2,
-                         GAUGE_GROUP const *const *const lattice3,
+void equal_equal_lattice(GAUGE_ELEM *const lattice1,
+                         GAUGE_ELEM *const lattice2,
+                         GAUGE_ELEM const *const lattice3,
                          GParam const *const param);
 
-double lattice_total_dist(GAUGE_GROUP const *const *const lattice1,
-                          GAUGE_GROUP const *const *const lattice2,
+double lattice_total_dist(GAUGE_ELEM const *const lattice1,
+                          GAUGE_ELEM const *const lattice2,
                           GParam const *const param);
 
-double lattice_max_dist(GAUGE_GROUP const *const *const lattice1,
-                        GAUGE_GROUP const *const *const lattice2,
+double lattice_max_dist(GAUGE_ELEM const *const lattice1,
+                        GAUGE_ELEM const *const lattice2,
                         GParam const *const param);
 
 void read_gauge_conf_from_file_with_name(Gauge_Conf *GC,
@@ -271,10 +273,12 @@ void restore_gauge_conf(Gauge_Conf *const GC,
                         GParam const *const param);
 
 void accept_gauge_conf_rectangle(Gauge_Conf *const GC,
+                                 GParam const *const param,
                                  int const hierarc_level,
                                  Rect_Utils const *const rect_aux);
 
 void restore_gauge_conf_rectangle(Gauge_Conf *const GC,
+                                  GParam const *const param,
                                   int const hierarc_level,
                                   Rect_Utils const *const rect_aux);
 
@@ -283,6 +287,7 @@ void accept_or_restore_gauge_conf_device(Gauge_Conf *const GC,
                                          int const acc);
 
 void accept_or_restore_gauge_conf_rectangle_device(Gauge_Conf *const GC,
+                                                   GParam const *const param,
                                                    int const hierarc_level,
                                                    Rect_Utils const *const rect_aux,
                                                    int const acc);

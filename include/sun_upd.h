@@ -14,8 +14,9 @@
 
 // Pseudo-heatbath by Cabibbo-Marinari (Phys. Lett. B 119, p.387 (1982)) in the implementation by
 // Kennedy, Pendleton (Phys. Lett. B 156, p.393 (1985))
+// single_heatbath_SuN with strided operands: element k of link at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void single_heatbath_SuN(SuN *link, SuN const *const staple, GParam const *const param, rng_t *rng)
+static inline void single_heatbath_SuN_s(double complex *restrict link, long const slink, SuN const *const staple, GParam const *const param, rng_t *rng)
 	{
 	Su2 u, v, w;
 	double xi, p0;
@@ -27,7 +28,7 @@ static inline void single_heatbath_SuN(SuN *link, SuN const *const staple, GPara
 		for(int j = i + 1; j < NCOLOR; j++)
 			{
 			// subgroup (i, j) of staple*link: only its four elements are computed
-			ennetodue_times(staple, link, i, j, &xi, &u);
+			ennetodue_times_s(staple->comp, 1, link, slink, i, j, &xi, &u);
 
 			xi *= param->d_beta * 2.0 / (double) NCOLOR;
 
@@ -47,10 +48,10 @@ static inline void single_heatbath_SuN(SuN *link, SuN const *const staple, GPara
 				// link*=final
 				for(int k = 0; k < NCOLOR; k++)
 					{
-					temp0 = link->comp[m(k, i)] * fii + link->comp[m(k, j)] * fji;
-					temp1 = link->comp[m(k, i)] * fij + link->comp[m(k, j)] * fjj;
-					link->comp[m(k, i)] = temp0;
-					link->comp[m(k, j)] = temp1;
+					temp0 = link[(long) m(k, i) * slink] * fii + link[(long) m(k, j) * slink] * fji;
+					temp1 = link[(long) m(k, i) * slink] * fij + link[(long) m(k, j) * slink] * fjj;
+					link[(long) m(k, i) * slink] = temp0;
+					link[(long) m(k, j) * slink] = temp1;
 					}
 				}
 			else
@@ -65,14 +66,21 @@ static inline void single_heatbath_SuN(SuN *link, SuN const *const staple, GPara
 				// link*=final
 				for(int k = 0; k < NCOLOR; k++)
 					{
-					temp0 = link->comp[m(k, i)] * fii + link->comp[m(k, j)] * fji;
-					temp1 = link->comp[m(k, i)] * fij + link->comp[m(k, j)] * fjj;
-					link->comp[m(k, i)] = temp0;
-					link->comp[m(k, j)] = temp1;
+					temp0 = link[(long) m(k, i) * slink] * fii + link[(long) m(k, j) * slink] * fji;
+					temp1 = link[(long) m(k, i) * slink] * fij + link[(long) m(k, j) * slink] * fjj;
+					link[(long) m(k, i) * slink] = temp0;
+					link[(long) m(k, j) * slink] = temp1;
 					}
 				}
 			}
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void single_heatbath_SuN(SuN *link, SuN const *const staple, GParam const *const param, rng_t *rng)
+	{
+	single_heatbath_SuN_s(link->comp, 1, staple, param, rng);
 	}
 
 
@@ -124,8 +132,9 @@ static inline void single_heatbath_aux_SuN(SuN *link, SuN const *const staple, d
 
 // Pseudo-overrelaxation by Cabibbo-Marinari (Phys. Lett. B 119, p.387 (1982)) in the implementation by
 // Kennedy, Pendleton (Phys. Lett. B 156, p.393 (1985))
+// single_overrelaxation_SuN with strided operands: element k of link at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void single_overrelaxation_SuN(SuN *link, SuN const *const staple, rng_t *rng)
+static inline void single_overrelaxation_SuN_s(double complex *restrict link, long const slink, SuN const *const staple, rng_t *rng)
 	{
 	(void) rng; // random numbers are not needed in SU(N), N>2 (kept for a uniform interface)
 
@@ -137,7 +146,7 @@ static inline void single_overrelaxation_SuN(SuN *link, SuN const *const staple,
 		for(int j = i + 1; j < NCOLOR; j++)
 			{
 			// subgroup (i, j) of staple*link, only its four elements are computed
-			ennetodue_times(staple, link, i, j, &xi, &u);
+			ennetodue_times_s(staple->comp, 1, link, slink, i, j, &xi, &u);
 
 			if(xi > MIN_VALUE)
 				{
@@ -152,14 +161,21 @@ static inline void single_overrelaxation_SuN(SuN *link, SuN const *const staple,
 				//link*=final
 				for(int k = 0; k < NCOLOR; k++)
 					{
-					double complex const temp0 = link->comp[m(k, i)] * fii + link->comp[m(k, j)] * fji;
-					double complex const temp1 = link->comp[m(k, i)] * fij + link->comp[m(k, j)] * fjj;
-					link->comp[m(k, i)] = temp0;
-					link->comp[m(k, j)] = temp1;
+					double complex const temp0 = link[(long) m(k, i) * slink] * fii + link[(long) m(k, j) * slink] * fji;
+					double complex const temp1 = link[(long) m(k, i) * slink] * fij + link[(long) m(k, j) * slink] * fjj;
+					link[(long) m(k, i) * slink] = temp0;
+					link[(long) m(k, j) * slink] = temp1;
 					}
 				}
 			}
 		}
+	}
+
+
+ACC_ROUTINE_SEQ
+static inline void single_overrelaxation_SuN(SuN *link, SuN const *const staple, rng_t *rng)
+	{
+	single_overrelaxation_SuN_s(link->comp, 1, staple, rng);
 	}
 
 

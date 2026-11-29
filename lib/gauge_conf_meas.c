@@ -53,13 +53,13 @@ double plaquettep(Gauge_Conf const *const GC,
 	//
 
 	// anticlockwise plaquette P_ji
-	equal(&matrix, &(GC->lattice[nnp(geo, r, j)][i]));
-	times_equal_dag(&matrix, &(GC->lattice[nnp(geo, r, i)][j]));
-	times_equal_dag(&matrix, &(GC->lattice[r][i]));
-	times_equal(&matrix, &(GC->lattice[r][j]));
+	load_link(&matrix, LINK(GC->lattice, nnp(geo, r, j), i, param));
+	times_equal_dag_lf(&matrix, LINK(GC->lattice, nnp(geo, r, i), j, param));
+	times_equal_dag_lf(&matrix, LINK(GC->lattice, r, i, param));
+	times_equal_lf(&matrix, LINK(GC->lattice, r, j, param));
 
 	//twist factor Z_ji = conj(Z_ij)
-	times_equal_complex(&matrix, GC->Z[r][dirs_to_si(j, i)]);
+	times_equal_complex(&matrix, ZF(GC->Z, r, dirs_to_si(j, i), param));
 
 	return retr(&matrix);
 	}
@@ -95,13 +95,13 @@ double complex plaquettep_complex(Gauge_Conf const *const GC,
 	//
 
 	// anticlockwise plaquette P_ji
-	equal(&matrix, &(GC->lattice[nnp(geo, r, j)][i]));
-	times_equal_dag(&matrix, &(GC->lattice[nnp(geo, r, i)][j]));
-	times_equal_dag(&matrix, &(GC->lattice[r][i]));
-	times_equal(&matrix, &(GC->lattice[r][j]));
+	load_link(&matrix, LINK(GC->lattice, nnp(geo, r, j), i, param));
+	times_equal_dag_lf(&matrix, LINK(GC->lattice, nnp(geo, r, i), j, param));
+	times_equal_dag_lf(&matrix, LINK(GC->lattice, r, i, param));
+	times_equal_lf(&matrix, LINK(GC->lattice, r, j, param));
 
 	//twist factor Z_ji = conj(Z_ji)
-	times_equal_complex(&matrix, GC->Z[r][dirs_to_si(j, i)]);
+	times_equal_complex(&matrix, ZF(GC->Z, r, dirs_to_si(j, i), param));
 
 	return retr(&matrix) + I * imtr(&matrix);
 	}
@@ -137,13 +137,13 @@ void plaquettep_matrix(Gauge_Conf const *const GC,
 	//
 
 	// anticlockwise plaquette P_ij
-	equal(matrix, &(GC->lattice[r][i]));
-	times_equal(matrix, &(GC->lattice[nnp(geo, r, i)][j]));
-	times_equal_dag(matrix, &(GC->lattice[nnp(geo, r, j)][i]));
-	times_equal_dag(matrix, &(GC->lattice[r][j]));
+	load_link(matrix, LINK(GC->lattice, r, i, param));
+	times_equal_lf(matrix, LINK(GC->lattice, nnp(geo, r, i), j, param));
+	times_equal_dag_lf(matrix, LINK(GC->lattice, nnp(geo, r, j), i, param));
+	times_equal_dag_lf(matrix, LINK(GC->lattice, r, j, param));
 
 	//twist factor Z_ij
-	times_equal_complex(matrix, GC->Z[r][dirs_to_si(i, j)]);
+	times_equal_complex(matrix, ZF(GC->Z, r, dirs_to_si(i, j), param));
 	}
 
 
@@ -248,35 +248,35 @@ void clover(Gauge_Conf const *const GC,
 	//
 
 	// P_ij(r)
-	equal(&aux, &(GC->lattice[r][i]));             // 1
-	times_equal(&aux, &(GC->lattice[rpi][j]));     // 2
-	times_equal_dag(&aux, &(GC->lattice[rpj][i])); // 3
-	times_equal_dag(&aux, &(GC->lattice[r][j]));   // 4
-	times_equal_complex(&aux, GC->Z[r][si_ij]);    // Z_ij
+	load_link(&aux, LINK(GC->lattice, r, i, param));            // 1
+	times_equal_lf(&aux, LINK(GC->lattice, rpi, j, param));     // 2
+	times_equal_dag_lf(&aux, LINK(GC->lattice, rpj, i, param)); // 3
+	times_equal_dag_lf(&aux, LINK(GC->lattice, r, j, param));   // 4
+	times_equal_complex(&aux, ZF(GC->Z, r, si_ij, param));      // Z_ij
 	equal(M, &aux);
 
 	// P_-ji(r)
-	equal_dag(&aux, &(GC->lattice[rmj][j]));      // 5
-	times_equal(&aux, &(GC->lattice[rmj][i]));    // 6
-	times_equal(&aux, &(GC->lattice[rpimj][j]));  // 7
-	times_equal_dag(&aux, &(GC->lattice[r][i]));  // 8
-	times_equal_complex(&aux, GC->Z[rmj][si_ij]); // Z_-ji
+	equal_dag_lf(&aux, LINK(GC->lattice, rmj, j, param));     // 5
+	times_equal_lf(&aux, LINK(GC->lattice, rmj, i, param));   // 6
+	times_equal_lf(&aux, LINK(GC->lattice, rpimj, j, param)); // 7
+	times_equal_dag_lf(&aux, LINK(GC->lattice, r, i, param)); // 8
+	times_equal_complex(&aux, ZF(GC->Z, rmj, si_ij, param));  // Z_-ji
 	plus_equal(M, &aux);
 
 	// P_-i-j(r)
-	equal_dag(&aux, &(GC->lattice[rmi][i]));         // 9
-	times_equal_dag(&aux, &(GC->lattice[rmimj][j])); // 10
-	times_equal(&aux, &(GC->lattice[rmimj][i]));     // 11
-	times_equal(&aux, &(GC->lattice[rmj][j]));       // 12
-	times_equal_complex(&aux, GC->Z[rmimj][si_ij]);  // Z_-i-j
+	equal_dag_lf(&aux, LINK(GC->lattice, rmi, i, param));         // 9
+	times_equal_dag_lf(&aux, LINK(GC->lattice, rmimj, j, param)); // 10
+	times_equal_lf(&aux, LINK(GC->lattice, rmimj, i, param));     // 11
+	times_equal_lf(&aux, LINK(GC->lattice, rmj, j, param));       // 12
+	times_equal_complex(&aux, ZF(GC->Z, rmimj, si_ij, param));    // Z_-i-j
 	plus_equal(M, &aux);
 
 	// P_j-i(r)
-	equal(&aux, &(GC->lattice[r][j]));               // 13
-	times_equal_dag(&aux, &(GC->lattice[rmipj][i])); // 14
-	times_equal_dag(&aux, &(GC->lattice[rmi][j]));   // 15
-	times_equal(&aux, &(GC->lattice[rmi][i]));       // 16
-	times_equal_complex(&aux, GC->Z[rmi][si_ij]);    // Z_j-i
+	load_link(&aux, LINK(GC->lattice, r, j, param));              // 13
+	times_equal_dag_lf(&aux, LINK(GC->lattice, rmipj, i, param)); // 14
+	times_equal_dag_lf(&aux, LINK(GC->lattice, rmi, j, param));   // 15
+	times_equal_lf(&aux, LINK(GC->lattice, rmi, i, param));       // 16
+	times_equal_complex(&aux, ZF(GC->Z, rmi, si_ij, param));      // Z_j-i
 	plus_equal(M, &aux);
 	}
 
@@ -400,7 +400,7 @@ void polyakov_density(Gauge_Conf const *const GC,
 		one(&matrix);
 		for(int i = 0; i < param->d_size[mu]; i++)
 			{
-			times_equal(&matrix, &(GC->lattice[r][mu]));
+			times_equal_lf(&matrix, LINK(GC->lattice, r, mu, param));
 			r = nnp(geo, r, mu);
 			}
 
@@ -446,7 +446,7 @@ void polyakov(Gauge_Conf const *const GC,
 		one(&matrix);
 		for(int i = 0; i < param->d_size[mu]; i++)
 			{
-			times_equal(&matrix, &(GC->lattice[r][mu]));
+			times_equal_lf(&matrix, LINK(GC->lattice, r, mu, param));
 			r = nnp(geo, r, mu);
 			}
 		if(pwr > 1)
@@ -488,7 +488,7 @@ void multipolyakov(Gauge_Conf const *const GC,
 			int const mu = param->d_multipolyakov_dirs[j];
 			for(int i = 0; i < param->d_size[mu]; i++)
 				{
-				times_equal(&matrix, &(GC->lattice[r][mu]));
+				times_equal_lf(&matrix, LINK(GC->lattice, r, mu, param));
 				r = nnp(geo, r, mu);
 				}
 			}
@@ -527,7 +527,7 @@ void polyakov_powers(Gauge_Conf const *const GC,
 		one(&matrix);
 		for(int i = 0; i < param->d_size[mu]; i++)
 			{
-			times_equal(&matrix, &(GC->lattice[r][mu]));
+			times_equal_lf(&matrix, LINK(GC->lattice, r, mu, param));
 			r = nnp(geo, r, mu);
 			}
 		equal(&matrix2, &matrix);
@@ -573,7 +573,7 @@ void polyakov_adj(Gauge_Conf const *const GC,
 		one(&matrix);
 		for(int i = 0; i < param->d_size[0]; i++)
 			{
-			times_equal(&matrix, &(GC->lattice[r][0]));
+			times_equal_lf(&matrix, LINK(GC->lattice, r, 0, param));
 			r = nnp(geo, r, 0);
 			}
 		double const tr_N_re = retr(&matrix);
@@ -608,7 +608,7 @@ double loc_topcharge(Gauge_Conf const *const GC,
 	double charge_norm = NCOLOR / (128.0 * PI * PI);
 	#ifdef THETA_MODE
 	if(param->d_meas_effective_charge)
-		charge_norm *= creal(GC->Z[r][param->d_n_planes]);
+		charge_norm *= creal(ZF(GC->Z, r, param->d_n_planes, param));
 	#endif
 
 	int sign = -1;
@@ -928,8 +928,8 @@ void action(Gauge_Conf const *const GC,
 		calcstaples_with_topo_with_defect(GC, geo, param, r, i, &staple_topo);
 		minus_equal(&staple_topo, &staple_wilson);
 
-		times_equal(&staple_wilson, &(GC->lattice[r][i]));
-		times_equal(&staple_topo, &(GC->lattice[r][i]));
+		times_equal_lf(&staple_wilson, LINK(GC->lattice, r, i, param));
+		times_equal_lf(&staple_topo, LINK(GC->lattice, r, i, param));
 		Sw += retr(&staple_wilson);
 		St += retr(&staple_topo);
 		}
@@ -1246,7 +1246,7 @@ void init_meas_utils(Meas_Utils *meas_aux, GParam const *const param, int const 
 		if(replica_index == 0)
 			{
 			for(int i = 0; i < 4; i++)
-				allocate_array_GAUGE_GROUP_2d(&(meas_aux->lattice_aux[i]), param->d_volume, STDIM, __FILE__, __LINE__);
+				allocate_lattice(&(meas_aux->lattice_aux[i]), param, __FILE__, __LINE__);
 			}
 		}
 
@@ -1332,7 +1332,7 @@ void free_meas_utils(Meas_Utils meas_aux, GParam const *const param, int const r
 		if(replica_index == 0)
 			{
 			for(int i = 0; i < 4; i++)
-				free_array_GAUGE_GROUP_2d(meas_aux.lattice_aux[i]);
+				free(meas_aux.lattice_aux[i]);
 			}
 		}
 
@@ -1737,7 +1737,7 @@ void perform_measures_localobs_with_adaptive_gradflow_debug2(Gauge_Conf *const G
 			while(gftime_step > gftime_step_min)
 				{
 				gradflow_RKstep_adaptive_check(GC, geo, param, &gftime, &gftime_step, &accepted, meas_aux, &helper1, &helper2);
-				equal_lattice(GC->lattice, (GAUGE_GROUP const * const *) helper1.lattice, param);
+				equal_lattice(GC->lattice, helper1.lattice, param);
 				gftime_step *= 0.8;
 				}
 			gradflow_RKstep_adaptive_check(GC, geo, param, &gftime, &gftime_step_min, &accepted, meas_aux, &helper1, &helper2);
@@ -1816,17 +1816,17 @@ void perform_measures_localobs_with_adaptive_gradflow_debug3(Gauge_Conf *const G
 				gradflow_RKstep_adaptive_check(GC, geo, param, &gftime, &gftime_step, &accepted, meas_aux, &helper1, &helper2);
 				if(accepted == 1 && accepted_flag == 0)
 					{
-					equal_lattice(accepted_conf.lattice, (GAUGE_GROUP const * const *) GC->lattice, param);
+					equal_lattice(accepted_conf.lattice, GC->lattice, param);
 					gftime_step_accepted = gftime_step;
 					accepted_flag = 1;
 					}
-				equal_lattice(GC->lattice, (GAUGE_GROUP const * const *) helper1.lattice, param);
+				equal_lattice(GC->lattice, helper1.lattice, param);
 				gftime_step *= 0.8;
 				}
 			gradflow_RKstep_adaptive_check(GC, geo, param, &gftime, &gftime_step_min, &accepted, meas_aux, &helper1, &helper2);
 			if(accepted_flag == 1)
 				{
-				equal_lattice(GC->lattice, (GAUGE_GROUP const * const *) accepted_conf.lattice, param);
+				equal_lattice(GC->lattice, accepted_conf.lattice, param);
 				}
 			else
 				{
@@ -1886,11 +1886,11 @@ void perform_measures_localobs_with_adaptive_gradflow_debug4(Gauge_Conf *const G
 	if(param->d_agf_num_meas > 0)
 		{
 		// allocate memory
-		GAUGE_GROUP ***helper_confs;
-		allocate_array_GAUGE_GROUP_pointer_pointer(&helper_confs, param->d_agf_num_meas, __FILE__, __LINE__);
+		GAUGE_ELEM **helper_confs = (GAUGE_ELEM **) malloc((size_t) param->d_agf_num_meas * sizeof(GAUGE_ELEM *));
+		REQUIRE(helper_confs != NULL, "allocation of the saved configurations failed");
 		for(int i = 0; i < param->d_agf_num_meas; i++)
 			{
-			allocate_array_GAUGE_GROUP_2d(&(helper_confs[i]), param->d_volume, STDIM, __FILE__, __LINE__);
+			allocate_lattice(&(helper_confs[i]), param, __FILE__, __LINE__);
 			}
 
 		// adaptive step integration
@@ -1905,7 +1905,7 @@ void perform_measures_localobs_with_adaptive_gradflow_debug4(Gauge_Conf *const G
 			// if step accepted, save conf
 			if(accepted == 1 && fabs(gftime - param->d_agf_meas_each * (meas_count + 1)) - param->d_agf_time_bin < MIN_VALUE)
 				{
-				equal_lattice(helper_confs[meas_count], (GAUGE_GROUP const * const *) GC->lattice, param);
+				equal_lattice(helper_confs[meas_count], GC->lattice, param);
 				perform_measures_aux(GC, geo, param, meas_count, meas_aux);
 				meas_count = meas_count + 1;
 				}
@@ -1936,7 +1936,7 @@ void perform_measures_localobs_with_adaptive_gradflow_debug4(Gauge_Conf *const G
 			// save conf
 			if(fabs(gftime - param->d_agf_meas_each * (meas_count + 1)) - param->d_agf_time_bin < MIN_VALUE)
 				{
-				double max_dist = lattice_max_dist((GAUGE_GROUP const * const *) GC->lattice, (GAUGE_GROUP const * const *) helper_confs[meas_count], param);
+				double max_dist = lattice_max_dist(GC->lattice, helper_confs[meas_count], param);
 				perform_measures_aux(GC, geo, param, meas_count, meas_aux);
 				meas_count = meas_count + 1;
 
@@ -1960,7 +1960,7 @@ void perform_measures_localobs_with_adaptive_gradflow_debug4(Gauge_Conf *const G
 		// free memory
 		for(int i = 0; i < param->d_agf_num_meas; i++)
 			{
-			free_array_GAUGE_GROUP_2d(helper_confs[i]);
+			free(helper_confs[i]);
 			}
 		free(helper_confs);
 		}

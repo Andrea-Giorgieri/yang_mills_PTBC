@@ -17,20 +17,28 @@
 
 // select GAUGE_GROUP and function implementations according to NCOLOR:
 // GAUGE_IMPL(func) becomes func_U1, func_Su2 or func_SuN depending on NCOLOR
+// GAUGE_ELEM is the type of the elements of a matrix (the member comp of GAUGE_GROUP) and GAUGE_NE their number
 #if NCOLOR == 1
 #define GAUGE_GROUP U1
 #define GAUGE_IMPL_SUFFIX _U1
+typedef double complex GAUGE_ELEM;
+#define GAUGE_NE 1
 #elif NCOLOR == 2
 #define GAUGE_GROUP Su2
 #define GAUGE_IMPL_SUFFIX _Su2
+typedef double GAUGE_ELEM;
+#define GAUGE_NE 4
 #else
 #define GAUGE_GROUP SuN
 #define GAUGE_IMPL_SUFFIX _SuN
+typedef double complex GAUGE_ELEM;
+#define GAUGE_NE (NCOLOR * NCOLOR)
 #endif
 
 #define GAUGE_PASTE_IMPL(name, suffix) name##suffix
 #define GAUGE_PASTE(name, suffix) GAUGE_PASTE_IMPL(name, suffix)
 #define GAUGE_IMPL(name) GAUGE_PASTE(name, GAUGE_IMPL_SUFFIX)
+#define GAUGE_IMPL_S(name) GAUGE_PASTE(GAUGE_IMPL(name), _s)
 
 
 // basic operations
@@ -291,6 +299,102 @@ static inline void cool(GAUGE_GROUP *link, GAUGE_GROUP const *const staple)
 	}
 
 
+// operations with strided operands: element k of the matrix X is X[k * sX] (sX = 1 for a GAUGE_GROUP, LINK_BLOCK for a
+// link of a lattice, include/link_layout.h). The functions above with the same name are these with stride 1: the
+// same operations in the same order.
+
+ACC_ROUTINE_SEQ
+static inline void equal_dag_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb)
+	{
+	GAUGE_IMPL_S(equal_dag)(A, sa, B, sb);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void minus_equal_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb)
+	{
+	GAUGE_IMPL_S(minus_equal)(A, sa, B, sb);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void minus_equal_times_real_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb, double const r)
+	{
+	GAUGE_IMPL_S(minus_equal_times_real)(A, sa, B, sb, r);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void times_equal_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb)
+	{
+	GAUGE_IMPL_S(times_equal)(A, sa, B, sb);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void times_equal_dag_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb)
+	{
+	GAUGE_IMPL_S(times_equal_dag)(A, sa, B, sb);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void times_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb, GAUGE_ELEM const *C, long const sc)
+	{
+	GAUGE_IMPL_S(times)(A, sa, B, sb, C, sc);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void times_dag1_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb, GAUGE_ELEM const *C, long const sc)
+	{
+	GAUGE_IMPL_S(times_dag1)(A, sa, B, sb, C, sc);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void times_dag2_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb, GAUGE_ELEM const *C, long const sc)
+	{
+	GAUGE_IMPL_S(times_dag2)(A, sa, B, sb, C, sc);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void times_dag12_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb, GAUGE_ELEM const *C, long const sc)
+	{
+	GAUGE_IMPL_S(times_dag12)(A, sa, B, sb, C, sc);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void plus_equal_times_dag2_complex_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb,
+                                                   GAUGE_ELEM const *C, long const sc, double complex const r)
+	{
+	GAUGE_IMPL_S(plus_equal_times_dag2_complex)(A, sa, B, sb, C, sc, r);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void plus_equal_times_complex_s(GAUGE_ELEM *A, long const sa, GAUGE_ELEM const *B, long const sb,
+                                              GAUGE_ELEM const *C, long const sc, double complex const r)
+	{
+	GAUGE_IMPL_S(plus_equal_times_complex)(A, sa, B, sb, C, sc, r);
+	}
+
+ACC_ROUTINE_SEQ
+static inline double norm_s(GAUGE_ELEM const *A, long const sa)
+	{
+	return GAUGE_IMPL_S(norm)(A, sa);
+	}
+
+#if NCOLOR > 2
+// heatbath and overrelaxation of a strided link (only SU(N), N > 2: the U(1) and SU(2) links, of one and four
+// elements, are copied to a local matrix by include/link_layout.h)
+ACC_ROUTINE_SEQ
+static inline void single_heatbath_s(GAUGE_ELEM *link, long const sl, GAUGE_GROUP const *const staple, GParam const *const param, rng_t *rng)
+	{
+	GAUGE_IMPL_S(single_heatbath)(link, sl, staple, param, rng);
+	}
+
+ACC_ROUTINE_SEQ
+static inline void single_overrelaxation_s(GAUGE_ELEM *link, long const sl, GAUGE_GROUP const *const staple, rng_t *rng)
+	{
+	GAUGE_IMPL_S(single_overrelaxation)(link, sl, staple, rng);
+	}
+#endif
+
+
+#undef GAUGE_IMPL_S
 #undef GAUGE_IMPL
 #undef GAUGE_PASTE
 #undef GAUGE_PASTE_IMPL

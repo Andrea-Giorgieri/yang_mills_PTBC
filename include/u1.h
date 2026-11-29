@@ -73,19 +73,24 @@ static inline void equal_U1(U1 *restrict A, U1 const *const restrict B)
 
 
 // A=B^{dag}
+// equal_dag_U1 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void equal_dag_U1(U1 *restrict A, U1 const *const restrict B)
+static inline void equal_dag_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb)
 	{
+	(void) sa;
+	(void) sb;
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] = conj(B[0]);
+	}
 
-	A->comp = conj(B->comp);
+
+ACC_ROUTINE_SEQ
+static inline void equal_dag_U1(U1 *restrict A, U1 const *const restrict B)
+	{
+	equal_dag_U1_s(&(A->comp), 1, &(B->comp), 1);
 	}
 
 
@@ -126,36 +131,46 @@ static inline void plus_equal_dag_U1(U1 *restrict A, U1 const *const restrict B)
 
 
 // A-=B
+// minus_equal_U1 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void minus_equal_U1(U1 *restrict A, U1 const *const restrict B)
+static inline void minus_equal_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb)
 	{
+	(void) sa;
+	(void) sb;
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] -= B[0];
+	}
 
-	A->comp -= B->comp;
+
+ACC_ROUTINE_SEQ
+static inline void minus_equal_U1(U1 *restrict A, U1 const *const restrict B)
+	{
+	minus_equal_U1_s(&(A->comp), 1, &(B->comp), 1);
 	}
 
 
 // A-=(r*B)
+// minus_equal_times_real_U1 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void minus_equal_times_real_U1(U1 *restrict A, U1 const *const restrict B, double const r)
+static inline void minus_equal_times_real_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double const r)
 	{
+	(void) sa;
+	(void) sb;
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] -= r * B[0];
+	}
 
-	A->comp -= r * B->comp;
+
+ACC_ROUTINE_SEQ
+static inline void minus_equal_times_real_U1(U1 *restrict A, U1 const *const restrict B, double const r)
+	{
+	minus_equal_times_real_U1_s(&(A->comp), 1, &(B->comp), 1, r);
 	}
 
 
@@ -203,150 +218,198 @@ static inline void times_equal_complex_U1(U1 *restrict A, double complex const r
 
 
 // A*=B
+// times_equal_U1 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_equal_U1(U1 *restrict A, U1 const *const restrict B)
+static inline void times_equal_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb)
 	{
+	(void) sa;
+	(void) sb;
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] *= B[0];
+	}
 
-	A->comp *= B->comp;
+
+ACC_ROUTINE_SEQ
+static inline void times_equal_U1(U1 *restrict A, U1 const *const restrict B)
+	{
+	times_equal_U1_s(&(A->comp), 1, &(B->comp), 1);
 	}
 
 
 // A*=B^{dag}
+// times_equal_dag_U1 with strided operands: element k of A, B at X[k * sX]
 ACC_ROUTINE_SEQ
-static inline void times_equal_dag_U1(U1 *restrict A, U1 const *const restrict B)
+static inline void times_equal_dag_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb)
 	{
+	(void) sa;
+	(void) sb;
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	#endif
+	A[0] *= conj(B[0]);
+	}
 
-	A->comp *= conj(B->comp);
+
+ACC_ROUTINE_SEQ
+static inline void times_equal_dag_U1(U1 *restrict A, U1 const *const restrict B)
+	{
+	times_equal_dag_U1_s(&(A->comp), 1, &(B->comp), 1);
 	}
 
 
 // A=B*C
+// times_U1 with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void times_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc)
+	{
+	(void) sa;
+	(void) sb;
+	(void) sc;
+	#ifdef DEBUG
+	ASSERT_DEV(A != B, "the same pointer is used twice");
+	ASSERT_DEV(A != C, "the same pointer is used twice");
+	ASSERT_DEV(B != C, "the same pointer is used twice");
+	#endif
+
+	A[0] = B[0] * C[0];
+	}
+
+
 ACC_ROUTINE_SEQ
 static inline void times_U1(U1 *restrict A,
                             U1 const *const restrict B,
                             U1 const *const restrict C)
 	{
+	times_U1_s(&(A->comp), 1, &(B->comp), 1, &(C->comp), 1);
+	}
+
+
+// A=B^{dag}*C
+// times_dag1_U1 with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void times_dag1_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc)
+	{
+	(void) sa;
+	(void) sb;
+	(void) sc;
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	ASSERT_DEV(A != C, "the same pointer is used twice");
 	ASSERT_DEV(B != C, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
-	#endif
-
-	A->comp = B->comp * C->comp;
+	A[0] = conj(B[0]) * C[0];
 	}
 
 
-// A=B^{dag}*C
 ACC_ROUTINE_SEQ
 static inline void times_dag1_U1(U1 *restrict A,
                                  U1 const *const restrict B,
                                  U1 const *const restrict C)
 	{
+	times_dag1_U1_s(&(A->comp), 1, &(B->comp), 1, &(C->comp), 1);
+	}
+
+
+// A=B*C^{dag}
+// times_dag2_U1 with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void times_dag2_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc)
+	{
+	(void) sa;
+	(void) sb;
+	(void) sc;
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	ASSERT_DEV(A != C, "the same pointer is used twice");
 	ASSERT_DEV(B != C, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
-	#endif
-
-	A->comp = conj(B->comp) * C->comp;
+	A[0] = B[0] * conj(C[0]);
 	}
 
 
-// A=B*C^{dag}
 ACC_ROUTINE_SEQ
 static inline void times_dag2_U1(U1 *restrict A,
                                  U1 const *const restrict B,
                                  U1 const *const restrict C)
 	{
+	times_dag2_U1_s(&(A->comp), 1, &(B->comp), 1, &(C->comp), 1);
+	}
+
+
+// A=B^{dag}*C^{dag}
+// times_dag12_U1 with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void times_dag12_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc)
+	{
+	(void) sa;
+	(void) sb;
+	(void) sc;
 	#ifdef DEBUG
 	ASSERT_DEV(A != B, "the same pointer is used twice");
 	ASSERT_DEV(A != C, "the same pointer is used twice");
 	ASSERT_DEV(B != C, "the same pointer is used twice");
 	#endif
 
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
-	#endif
-
-	A->comp = B->comp * conj(C->comp);
+	A[0] = conj(B[0]) * conj(C[0]);
 	}
 
 
-// A=B^{dag}*C^{dag}
 ACC_ROUTINE_SEQ
 static inline void times_dag12_U1(U1 *restrict A,
                                   U1 const *const restrict B,
                                   U1 const *const restrict C)
 	{
-	#ifdef DEBUG
-	ASSERT_DEV(A != B, "the same pointer is used twice");
-	ASSERT_DEV(A != C, "the same pointer is used twice");
-	ASSERT_DEV(B != C, "the same pointer is used twice");
-	#endif
-
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(B->comp), DOUBLE_ALIGN);
-	__assume_aligned(&(C->comp), DOUBLE_ALIGN);
-	#endif
-
-	A->comp = conj(B->comp) * conj(C->comp);
+	times_dag12_U1_s(&(A->comp), 1, &(B->comp), 1, &(C->comp), 1);
 	}
 
 
 // fused products for the staples (generic interface of gauge_group.h; for U(1) just the sequence of functions)
 
 // A+=r*(B*C^{dag})
+// plus_equal_times_dag2_complex_U1 with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void plus_equal_times_dag2_complex_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc, double complex const r)
+	{
+	(void) sa;
+	U1 aux;
+	times_dag2_U1_s(&(aux.comp), 1, B, sb, C, sc);
+	times_equal_complex_U1(&aux, r);
+	A[0] += aux.comp; // plus_equal_U1
+	}
+
+
 ACC_ROUTINE_SEQ
 static inline void plus_equal_times_dag2_complex_U1(U1 *restrict A, U1 const *const restrict B,
                                                     U1 const *const restrict C, double complex const r)
 	{
-	U1 aux;
-	times_dag2_U1(&aux, B, C);
-	times_equal_complex_U1(&aux, r);
-	plus_equal_U1(A, &aux);
+	plus_equal_times_dag2_complex_U1_s(&(A->comp), 1, &(B->comp), 1, &(C->comp), 1, r);
 	}
 
 
 // A+=r*(B*C)
+// plus_equal_times_complex_U1 with strided operands: element k of A, B, C at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline void plus_equal_times_complex_U1_s(double complex *restrict A, long const sa, double complex const *restrict B, long const sb, double complex const *restrict C, long const sc, double complex const r)
+	{
+	(void) sa;
+	U1 aux;
+	times_U1_s(&(aux.comp), 1, B, sb, C, sc);
+	times_equal_complex_U1(&aux, r);
+	A[0] += aux.comp; // plus_equal_U1
+	}
+
+
 ACC_ROUTINE_SEQ
 static inline void plus_equal_times_complex_U1(U1 *restrict A, U1 const *const restrict B,
                                                U1 const *const restrict C, double complex const r)
 	{
-	U1 aux;
-	times_U1(&aux, B, C);
-	times_equal_complex_U1(&aux, r);
-	plus_equal_U1(A, &aux);
+	plus_equal_times_complex_U1_s(&(A->comp), 1, &(B->comp), 1, &(C->comp), 1, r);
 	}
 
 
@@ -454,14 +517,19 @@ static inline void rand_matrix_U1(U1 *restrict A, rng_t *rng)
 // norms and traces
 
 // l2 norm
+// norm_U1 with strided operands: element k of A at X[k * sX]
+ACC_ROUTINE_SEQ
+static inline double norm_U1_s(double complex const *restrict A, long const sa)
+	{
+	(void) sa;
+	return sqrt(creal(A[0]) * creal(A[0]) + cimag(A[0]) * cimag(A[0]));
+	}
+
+
 ACC_ROUTINE_SEQ
 static inline double norm_U1(U1 const *const restrict A)
 	{
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
-	#endif
-
-	return sqrt(creal(A->comp) * creal(A->comp) + cimag(A->comp) * cimag(A->comp));
+	return norm_U1_s(&(A->comp), 1);
 	}
 
 

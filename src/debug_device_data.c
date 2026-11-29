@@ -46,53 +46,63 @@ static int close_enough(double const a, double const b)
 #define LINK_WEIGHT(r, i) ((double) (1 + ((r) * STDIM + (i)) % 7))
 
 
-static double lattice_sum_host(GAUGE_GROUP **lat, long const V)
+static double lattice_sum_host(GAUGE_ELEM const *lat, GParam const *const param)
 	{
 	double s = 0.0;
-	for(long r = 0; r < V; r++)
+	for(long r = 0; r < param->d_volume; r++)
 		for(int i = 0; i < STDIM; i++)
-			s += retr(&(lat[r][i])) * LINK_WEIGHT(r, i);
+			{
+			GAUGE_GROUP link;
+			load_link(&link, LINK(lat, r, i, param));
+			s += retr(&link) * LINK_WEIGHT(r, i);
+			}
 	return s;
 	}
 
 
 // which: 0 lattice, 1 lattice_copy, 2 lattice_cold, 3 lattice_copy_cold (current device = device of gc)
-static double lattice_sum_device(Gauge_Conf *gc, int const which, long const V)
+static double lattice_sum_device(Gauge_Conf *gc, int const which, GParam const *const param)
 	{
 	double s = 0.0;
+	long const V = param->d_volume;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector reduction(+:s) present(gc[0:1])
+	#pragma acc parallel loop gang vector reduction(+:s) present(gc[0:1], param[0:1])
 	#endif
 	for(long r = 0; r < V; r++)
 		{
-		GAUGE_GROUP **lat = (which == 0) ? gc->lattice : (which == 1) ? gc->lattice_copy : (which == 2) ? gc->lattice_cold : gc->lattice_copy_cold;
+		GAUGE_ELEM const *lat = (which == 0) ? gc->lattice : (which == 1) ? gc->lattice_copy : (which == 2) ? gc->lattice_cold : gc->lattice_copy_cold;
 		for(int i = 0; i < STDIM; i++)
-			s += retr(&(lat[r][i])) * LINK_WEIGHT(r, i);
+			{
+			GAUGE_GROUP link;
+			load_link(&link, LINK(lat, r, i, param));
+			s += retr(&link) * LINK_WEIGHT(r, i);
+			}
 		}
 	return s;
 	}
 
 
-// 1 if the two lattices have the same matrix elements, compared double by double on comp (not memcmp: the padding of
-// GAUGE_GROUP is not initialized; NaN counts as different); otherwise prints the number of different links and the
-// first one (raw doubles of a and b, NaN flags).
+// 1 if the two lattices have the same link elements, compared double by double (NaN counts as different); otherwise
+// prints the number of different links and the first one (raw doubles of a and b, NaN flags).
 // Not with equal/minus_equal/norm on a temporary: in SU(2) nvc (25.11, 26.1, -O3 -acc) miscompiles that loop
 // once inlined in test_gauge_conf_data (the temporary is not recomputed per link, see PORTING_GPU.md)
-static int same_lattice(GAUGE_GROUP **a, GAUGE_GROUP **b, long const V)
+static int same_lattice(GAUGE_ELEM const *a, GAUGE_ELEM const *b, GParam const *const param)
 	{
-	// number of doubles in comp (comp can be an array of double complex: bytes first, then doubles)
-	size_t const comp_bytes = sizeof(((GAUGE_GROUP *) 0)->comp);
-	int const nc = (int) (comp_bytes / sizeof(double));
+	int const nd = (int) (sizeof(GAUGE_ELEM) / sizeof(double)); // doubles per element
+	long const V = param->d_volume;
 	long n_diff = 0, r_first = -1;
 	int i_first = -1;
 	for(long r = 0; r < V; r++)
 		for(int i = 0; i < STDIM; i++)
 			{
-			double const *const pa = (double const *) &(a[r][i].comp);
-			double const *const pb = (double const *) &(b[r][i].comp);
 			int differ = 0;
-			for(int k = 0; k < nc; k++)
-				if(pa[k] != pb[k]) differ = 1;
+			for(int k = 0; k < GAUGE_NE; k++)
+				{
+				double const *const pa = (double const *) &(LINK(a, r, i, param)[(long) k * LINK_BLOCK]);
+				double const *const pb = (double const *) &(LINK(b, r, i, param)[(long) k * LINK_BLOCK]);
+				for(int h = 0; h < nd; h++)
+					if(pa[h] != pb[h]) differ = 1;
+				}
 			if(differ)
 				{
 				if(n_diff == 0) { r_first = r; i_first = i; }
@@ -101,44 +111,70 @@ static int same_lattice(GAUGE_GROUP **a, GAUGE_GROUP **b, long const V)
 			}
 	if(n_diff == 0) return 1;
 
-	double const *const da = (double const *) &(a[r_first][i_first].comp);
-	double const *const db = (double const *) &(b[r_first][i_first].comp);
 	printf("    %ld of %ld links different, first: site %ld, direction %d (raw doubles, first lattice | second lattice)\n",
 	       n_diff, V * STDIM, r_first, i_first);
-	for(int k = 0; k < nc; k++)
-		printf("      [%2d] % .17e%s | % .17e%s\n", k, da[k], isnan(da[k]) ? " NaN" : "", db[k], isnan(db[k]) ? " NaN" : "");
+	for(int k = 0; k < GAUGE_NE; k++)
+		{
+		double const *const da = (double const *) &(LINK(a, r_first, i_first, param)[(long) k * LINK_BLOCK]);
+		double const *const db = (double const *) &(LINK(b, r_first, i_first, param)[(long) k * LINK_BLOCK]);
+		for(int h = 0; h < nd; h++)
+			printf("      [%2d] % .17e%s | % .17e%s\n", k * nd + h, da[h], isnan(da[h]) ? " NaN" : "", db[h], isnan(db[h]) ? " NaN" : "");
+		}
 	return 0;
 	}
 
 
-static GAUGE_GROUP **lattice_of(Gauge_Conf *gc, int const which)
+static GAUGE_ELEM *lattice_of(Gauge_Conf *gc, int const which)
 	{
 	return (which == 0) ? gc->lattice : (which == 1) ? gc->lattice_copy : (which == 2) ? gc->lattice_cold : gc->lattice_copy_cold;
 	}
 
 
-static double Z_sum_host(double complex **Z, long const V, int const n)
+// link (r, i) of the lattice = local matrix A, for every link
+static void set_all_links(GAUGE_ELEM *lat, GAUGE_GROUP const *const A, GParam const *const param)
+	{
+	for(long r = 0; r < param->d_volume; r++)
+		for(int i = 0; i < STDIM; i++)
+			store_link(LINK(lat, r, i, param), A);
+	}
+
+
+// random links (host generator)
+static void set_random_links(GAUGE_ELEM *lat, GParam const *const param)
+	{
+	for(long r = 0; r < param->d_volume; r++)
+		for(int i = 0; i < STDIM; i++)
+			{
+			GAUGE_GROUP link;
+			rand_matrix(&link, rng_host());
+			store_link(LINK(lat, r, i, param), &link);
+			}
+	}
+
+
+static double Z_sum_host(double complex const *Z, GParam const *const param)
 	{
 	double s = 0.0;
-	for(long r = 0; r < V; r++)
-		for(int j = 0; j < n; j++)
-			s += (creal(Z[r][j]) + 2.0 * cimag(Z[r][j])) * LINK_WEIGHT(r, j);
+	for(long r = 0; r < param->d_volume; r++)
+		for(int j = 0; j < Z_NE; j++)
+			s += (creal(ZF(Z, r, j, param)) + 2.0 * cimag(ZF(Z, r, j, param))) * LINK_WEIGHT(r, j);
 	return s;
 	}
 
 
 // which: 0 Z, 1 Z_copy
-static double Z_sum_device(Gauge_Conf *gc, int const which, long const V, int const n)
+static double Z_sum_device(Gauge_Conf *gc, int const which, GParam const *const param)
 	{
 	double s = 0.0;
+	long const V = param->d_volume;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector reduction(+:s) present(gc[0:1])
+	#pragma acc parallel loop gang vector reduction(+:s) present(gc[0:1], param[0:1])
 	#endif
 	for(long r = 0; r < V; r++)
 		{
-		for(int j = 0; j < n; j++)
+		for(int j = 0; j < Z_NE; j++)
 			{
-			double complex const z = (which == 0) ? gc->Z[r][j] : gc->Z_copy[r][j];
+			double complex const z = (which == 0) ? ZF(gc->Z, r, j, param) : ZF(gc->Z_copy, r, j, param);
 			s += (creal(z) + 2.0 * cimag(z)) * LINK_WEIGHT(r, j);
 			}
 		}
@@ -369,7 +405,6 @@ static void test_gauge_conf_data(Gauge_Conf *GC, GParam *param, Meas_Utils *meas
 	{
 	char what[STD_STRING_LENGTH];
 	long const V = param->d_volume;
-	int const nZ = param->d_n_planes + 1;
 
 	for(int g = 0; g < param->d_N_replica_pt; g++)
 		{
@@ -385,15 +420,15 @@ static void test_gauge_conf_data(Gauge_Conf *GC, GParam *param, Meas_Utils *meas
 		char const *const lat_name[4] = {"lattice", "lattice_copy", "lattice_cold", "lattice_copy_cold"};
 		for(int w = 0; w < n_lat_all; w++)
 			{
-			double const s_dev = lattice_sum_device(gc, w, V);
-			double const s_host = lattice_sum_host(lattice_of(gc, w), V);
+			double const s_dev = lattice_sum_device(gc, w, param);
+			double const s_host = lattice_sum_host(lattice_of(gc, w), param);
 			sprintf(what, "slot %d (device %d): %s", g, gc->device, lat_name[w]);
 			check(close_enough(s_dev, s_host), what, s_dev, s_host);
 			}
 		for(int w = 0; w < 2; w++)
 			{
-			double const s_dev = Z_sum_device(gc, w, V, nZ);
-			double const s_host = Z_sum_host((w == 0) ? gc->Z : gc->Z_copy, V, nZ);
+			double const s_dev = Z_sum_device(gc, w, param);
+			double const s_host = Z_sum_host((w == 0) ? gc->Z : gc->Z_copy, param);
 			sprintf(what, "slot %d (device %d): %s", g, gc->device, (w == 0) ? "Z" : "Z_copy");
 			check(close_enough(s_dev, s_host), what, s_dev, s_host);
 			}
@@ -411,18 +446,18 @@ static void test_gauge_conf_data(Gauge_Conf *GC, GParam *param, Meas_Utils *meas
 		#endif
 
 		// write on the device and copy back: lattice_copy = lattice (host lattice_copy zeroed before)
-		for(long r = 0; r < V; r++)
-			for(int i = 0; i < STDIM; i++)
-				zero(&(gc->lattice_copy[r][i]));
+		GAUGE_GROUP zero_matrix;
+		zero(&zero_matrix);
+		set_all_links(gc->lattice_copy, &zero_matrix, param);
 		copy_gauge_conf_to_device(gc, param, GC_COPY);
 		#ifdef OPENACC_MODE
-		#pragma acc parallel loop gang vector collapse(2) present(gc[0:1])
+		#pragma acc parallel loop gang vector collapse(2) present(gc[0:1], param[0:1])
 		#endif
 		for(long r = 0; r < V; r++)
 			for(int i = 0; i < STDIM; i++)
-				equal(&(gc->lattice_copy[r][i]), &(gc->lattice[r][i]));
+				copy_link(LINK(gc->lattice_copy, r, i, param), LINK(gc->lattice, r, i, param));
 		copy_gauge_conf_to_host(gc, param, GC_COPY);
-		int const same_copy = same_lattice(gc->lattice_copy, gc->lattice, V);
+		int const same_copy = same_lattice(gc->lattice_copy, gc->lattice, param);
 		sprintf(what, "slot %d (device %d): device write + copy back", g, gc->device);
 		check(same_copy, what, (double) same_copy, 1.0);
 
@@ -430,28 +465,26 @@ static void test_gauge_conf_data(Gauge_Conf *GC, GParam *param, Meas_Utils *meas
 		if(meas_aux[0].lattice_aux[0] != NULL)
 			{
 			Meas_Utils *maux = &(meas_aux[0]);
-			for(long r = 0; r < V; r++)
-				for(int i = 0; i < STDIM; i++)
-					zero(&(maux->lattice_aux[3][r][i]));
+			set_all_links(maux->lattice_aux[3], &zero_matrix, param);
 			#ifdef OPENACC_MODE
-			#pragma acc parallel loop gang vector collapse(2) present(gc[0:1], maux[0:1])
+			#pragma acc parallel loop gang vector collapse(2) present(gc[0:1], maux[0:1], param[0:1])
 			#endif
 			for(long r = 0; r < V; r++)
 				for(int i = 0; i < STDIM; i++)
-					equal(&(maux->lattice_aux[3][r][i]), &(gc->lattice[r][i]));
+					copy_link(LINK(maux->lattice_aux[3], r, i, param), LINK(gc->lattice, r, i, param));
 			#ifdef OPENACC_MODE
-			acc_update_self(maux->lattice_aux[3][0], (size_t) V * STDIM * sizeof(GAUGE_GROUP));
+			acc_update_self(maux->lattice_aux[3], (size_t) lattice_elems(param) * sizeof(GAUGE_ELEM));
 			#endif
-			int const same_aux = same_lattice(maux->lattice_aux[3], gc->lattice, V);
+			int const same_aux = same_lattice(maux->lattice_aux[3], gc->lattice, param);
 			sprintf(what, "slot %d (device %d): lattice_aux on device", g, gc->device);
 			check(same_aux, what, (double) same_aux, 1.0);
 			}
 
 		#ifdef MULTICANONICAL_MODE
 		// swap of the cold lattices: lattice_copy_cold = identity on host and device, then swap
-		for(long r = 0; r < V; r++)
-			for(int i = 0; i < STDIM; i++)
-				one(&(gc->lattice_copy_cold[r][i]));
+		GAUGE_GROUP identity;
+		one(&identity);
+		set_all_links(gc->lattice_copy_cold, &identity, param);
 		copy_gauge_conf_to_device(gc, param, GC_COLD);
 		swap_lattice_cold(gc);
 		// the swap is in the queue of the device of the slot (wait_devices would leave the last device selected)
@@ -460,8 +493,8 @@ static void test_gauge_conf_data(Gauge_Conf *GC, GParam *param, Meas_Utils *meas
 		#endif
 		for(int w = 2; w < 4; w++)
 			{
-			double const s_dev = lattice_sum_device(gc, w, V);
-			double const s_host = lattice_sum_host(lattice_of(gc, w), V);
+			double const s_dev = lattice_sum_device(gc, w, param);
+			double const s_host = lattice_sum_host(lattice_of(gc, w), param);
 			sprintf(what, "slot %d (device %d): %s after swap", g, gc->device, lat_name[w]);
 			check(close_enough(s_dev, s_host), what, s_dev, s_host);
 			}
@@ -476,12 +509,12 @@ static void test_gauge_conf_data(Gauge_Conf *GC, GParam *param, Meas_Utils *meas
 			#ifdef OPENACC_MODE
 			#pragma acc wait(QUEUE_DEVICE)
 			#endif
-			double s_dev = lattice_sum_device(v, 0, V);
-			double s_host = lattice_sum_host(lattice_of(gc, view_lat[k]), V);
+			double s_dev = lattice_sum_device(v, 0, param);
+			double s_host = lattice_sum_host(lattice_of(gc, view_lat[k]), param);
 			sprintf(what, "slot %d (device %d): %s lattice", g, gc->device, view_name[k]);
 			check(close_enough(s_dev, s_host), what, s_dev, s_host);
-			s_dev = Z_sum_device(v, 0, V, nZ);
-			s_host = Z_sum_host((k == VIEW_COLD) ? gc->Z : gc->Z_copy, V, nZ);
+			s_dev = Z_sum_device(v, 0, param);
+			s_host = Z_sum_host((k == VIEW_COLD) ? gc->Z : gc->Z_copy, param);
 			sprintf(what, "slot %d (device %d): %s Z", g, gc->device, view_name[k]);
 			check(close_enough(s_dev, s_host), what, s_dev, s_host);
 			}
@@ -507,9 +540,7 @@ static void test_swap_sums(Gauge_Conf *GC, Geometry *geo, GParam *param, Rect_Ut
 	for(int g = 0; g < param->d_N_replica_pt; g++)
 		{
 		Gauge_Conf *gc = &(GC[g]);
-		for(long r = 0; r < param->d_volume; r++)
-			for(int i = 0; i < STDIM; i++)
-				rand_matrix(&(gc->lattice[r][i]), rng_host());
+		set_random_links(gc->lattice, param);
 		copy_gauge_conf_to_device(gc, param, GC_LATTICE);
 
 		double p1, p2;
@@ -584,7 +615,6 @@ static void test_operation(int const k, Gauge_Conf *gc, Geometry *geo, GParam *p
 static void test_measures(Gauge_Conf *GC, Geometry *geo, GParam *param, Meas_Utils *meas_aux)
 	{
 	char what[STD_STRING_LENGTH];
-	long const V = param->d_volume;
 	int const have_aux = (meas_aux[0].lattice_aux[0] != NULL);
 	char const *const obs_name[4] = {"plaquette (spatial)", "plaquette (temporal)", "clover energy", "charge"};
 	char const *const op_name[N_TEST_OPS] = {"cooling LEX_DIR_LEXEO_SITE", "cooling LEXEO_SITE_LEX_DIR", "cooling RND_DIR_RNDEO_SITE",
@@ -596,12 +626,8 @@ static void test_measures(Gauge_Conf *GC, Geometry *geo, GParam *param, Meas_Uti
 		Gauge_Conf *gc = &(GC[g]);
 
 		// reference configuration: random links, lattice_copy = lattice, on the host and on the device
-		for(long r = 0; r < V; r++)
-			for(int i = 0; i < STDIM; i++)
-				{
-				rand_matrix(&(gc->lattice[r][i]), rng_host());
-				equal(&(gc->lattice_copy[r][i]), &(gc->lattice[r][i]));
-				}
+		set_random_links(gc->lattice, param);
+		equal_lattice(gc->lattice_copy, gc->lattice, param);
 		copy_gauge_conf_to_device(gc, param, GC_LATTICE | GC_COPY);
 
 		double obs[2][N_TEST_OBS];
@@ -635,16 +661,14 @@ static void test_measures(Gauge_Conf *GC, Geometry *geo, GParam *param, Meas_Uti
 				*rng_host() = rng_saved;
 				memcpy(gc->stdim_shuffle, stdim_saved, sizeof(stdim_saved));
 				memcpy(gc->parity_shuffle, parity_saved, sizeof(parity_saved));
-				for(long r = 0; r < V; r++)
-					for(int i = 0; i < STDIM; i++)
-						equal(&(gc->lattice[r][i]), &(gc->lattice_copy[r][i]));
+				equal_lattice(gc->lattice, gc->lattice_copy, param);
 				copy_gauge_conf_to_device(gc, param, GC_LATTICE);
 
 				int const previous = force_host_compute(side);
 				test_operation(k, gc, geo, param, &(meas_aux[0]), out[side]);
 				force_host_compute(previous);
 				if(side == 0) copy_gauge_conf_to_host(gc, param, GC_LATTICE);
-				links[side] = lattice_sum_host(gc->lattice, V);
+				links[side] = lattice_sum_host(gc->lattice, param);
 				}
 			sprintf(what, "slot %d (device %d): %s", g, gc->device, op_name[k]);
 			check(close_enough(links[0], links[1]), what, links[0], links[1]);

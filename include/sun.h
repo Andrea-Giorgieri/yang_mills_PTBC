@@ -845,82 +845,128 @@ static inline double relative_dist_SuN(SuN const *const restrict A, SuN const *c
 	}
 
 
-// LU decomposition with partial pivoting
-// from Numerical Recipes in C, pag 46
+// column j of LU_SuN: res, vv and sign as in the textbook version after the columns 0 ... j-1.
+// Every loop runs over 0 ... NCOLOR-1 and the triangular ranges are guards, and LU_SuN calls this function with literal
+// values of j: once inlined, every array index is a compile-time constant, nvc unrolls the loops and the matrix and vv
+// stay in registers on the GPU (with run-time indices, or with triangular loop bounds, nvc keeps them in local memory).
+// The exchange of the rows j and imax (imax known only at run time) is done with selects on every row i > j. The
+// values and the order of the operations are those of the textbook version (bitwise identical, checked by debug_sun).
 ACC_ROUTINE_SEQ
-static inline void LU_SuN(SuN const *const restrict A, SuN *restrict res, int *restrict sign)
+static inline void LU_column_SuN(SuN *restrict res, double *restrict vv, int *restrict sign, int const j)
 	{
-	int i, j, k;
-	double big, temp;
-	double complex sum, dum;
-	double vv[NCOLOR] __attribute__((aligned(DOUBLE_ALIGN)));
-
-	int imax = 0;
-	equal_SuN(res, A);
-
-	*sign = 1;
-	for(i = 0; i < NCOLOR; i++)
+	for(int i = 0; i < NCOLOR; i++)
 		{
-		big = 0.0;
-		for(j = 0; j < NCOLOR; j++)
+		if(i < j)
 			{
-			temp = cabs(res->comp[m(i, j)]);
-			if(temp > big) big = temp;
+			double complex sum = res->comp[m(i, j)];
+			for(int k = 0; k < NCOLOR; k++)
+				{
+				if(k < i) sum -= res->comp[m(i, k)] * res->comp[m(k, j)];
+				}
+			res->comp[m(i, j)] = sum;
 			}
-		vv[i] = 1.0 / big;
 		}
 
-	for(j = 0; j < NCOLOR; j++)
+	// pivot: the row i >= j with the largest scaled modulus (temp >= big keeps the last one of equal values, as in the
+	// textbook version). For finite entries the first comparison always succeeds, so imax >= j; only with NaN entries
+	// could the textbook version keep the imax of an earlier column, and then the determinant is NaN in both versions
+	double big = 0.0;
+	int imax = j;
+	for(int i = 0; i < NCOLOR; i++)
 		{
-		for(i = 0; i < j; i++)
+		if(i >= j)
 			{
-			sum = res->comp[m(i, j)];
-			for(k = 0; k < i; k++)
+			double complex sum = res->comp[m(i, j)];
+			for(int k = 0; k < NCOLOR; k++)
 				{
-				sum -= res->comp[m(i, k)] * res->comp[m(k, j)];
-				}
-			res->comp[m(i, j)] = sum;
-			}
-
-		big = 0.0;
-		for(i = j; i < NCOLOR; i++)
-			{
-			sum = res->comp[m(i, j)];
-			for(k = 0; k < j; k++)
-				{
-				sum -= res->comp[m(i, k)] * res->comp[m(k, j)];
+				if(k < j) sum -= res->comp[m(i, k)] * res->comp[m(k, j)];
 				}
 			res->comp[m(i, j)] = sum;
 
-			temp = vv[i] * cabs(sum);
+			double const temp = vv[i] * cabs(sum);
 			if(temp >= big)
 				{
 				big = temp;
 				imax = i;
 				}
 			}
+		}
 
-		if(j != imax)
+	// exchange of the rows j and imax, and vv[imax] = vv[j], with selects
+	for(int i = 0; i < NCOLOR; i++)
+		{
+		if(i > j)
 			{
-			for(k = 0; k < NCOLOR; k++)
+			int const sw = (i == imax);
+			for(int k = 0; k < NCOLOR; k++)
 				{
-				dum = res->comp[m(imax, k)];
-				res->comp[m(imax, k)] = res->comp[m(j, k)];
-				res->comp[m(j, k)] = dum;
+				double complex const a = res->comp[m(j, k)];
+				double complex const b = res->comp[m(i, k)];
+				res->comp[m(j, k)] = sw ? b : a;
+				res->comp[m(i, k)] = sw ? a : b;
 				}
-			*sign *= -1;
-			vv[imax] = vv[j];
-			}
-
-		if(j != NCOLOR - 1)
-			{
-			dum = (1.0 + 0.0 * I) / res->comp[m(j, j)];
-			for(i = j + 1; i < NCOLOR; i++)
-				{
-				res->comp[m(i, j)] *= dum;
-				}
+			vv[i] = sw ? vv[j] : vv[i];
 			}
 		}
+	if(j != imax) *sign *= -1;
+
+	if(j != NCOLOR - 1)
+		{
+		double complex const dum = (1.0 + 0.0 * I) / res->comp[m(j, j)];
+		for(int i = 0; i < NCOLOR; i++)
+			{
+			if(i > j) res->comp[m(i, j)] *= dum;
+			}
+		}
+	}
+
+
+// LU decomposition with partial (implicit) pivoting, from Numerical Recipes in C, pag 46 (columns in LU_column_SuN)
+ACC_ROUTINE_SEQ
+static inline void LU_SuN(SuN const *const restrict A, SuN *restrict res, int *restrict sign)
+	{
+	double vv[NCOLOR];
+
+	equal_SuN(res, A);
+
+	*sign = 1;
+	for(int i = 0; i < NCOLOR; i++)
+		{
+		double big = 0.0;
+		for(int j = 0; j < NCOLOR; j++)
+			{
+			double const temp = cabs(res->comp[m(i, j)]);
+			if(temp > big) big = temp;
+			}
+		vv[i] = 1.0 / big;
+		}
+
+	// the columns with literal indices (see LU_column_SuN); a loop for NCOLOR > 8
+	#if NCOLOR <= 8
+	LU_column_SuN(res, vv, sign, 0);
+	LU_column_SuN(res, vv, sign, 1);
+	LU_column_SuN(res, vv, sign, 2);
+	#if NCOLOR > 3
+	LU_column_SuN(res, vv, sign, 3);
+	#endif
+	#if NCOLOR > 4
+	LU_column_SuN(res, vv, sign, 4);
+	#endif
+	#if NCOLOR > 5
+	LU_column_SuN(res, vv, sign, 5);
+	#endif
+	#if NCOLOR > 6
+	LU_column_SuN(res, vv, sign, 6);
+	#endif
+	#if NCOLOR > 7
+	LU_column_SuN(res, vv, sign, 7);
+	#endif
+	#else
+	for(int j = 0; j < NCOLOR; j++)
+		{
+		LU_column_SuN(res, vv, sign, j);
+		}
+	#endif
 	}
 
 

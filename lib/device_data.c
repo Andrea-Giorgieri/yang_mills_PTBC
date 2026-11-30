@@ -447,6 +447,11 @@ Gauge_Conf *gauge_conf_view(Gauge_Conf const *GC, View_Kind const kind)
 			v->lattice = s_meas->lattice_aux[0];
 			v->Z = GC->Z;
 			break;
+		case VIEW_FLOW_W0:
+			REQUIRE(s_meas != NULL && s_meas->lattice_aux[3] != NULL, "no auxiliary lattices of the measurements for the gradient flow");
+			v->lattice = s_meas->lattice_aux[3];
+			v->Z = GC->Z;
+			break;
 		default:
 			REQUIRE(0, "unknown view kind %d", (int) kind);
 		}
@@ -456,11 +461,12 @@ Gauge_Conf *gauge_conf_view(Gauge_Conf const *GC, View_Kind const kind)
 	select_device(GC->device);
 	int const k = (int) kind;
 	Meas_Utils const *const ma = s_meas;
-	if(k == VIEW_FLOW)
+	if(k == VIEW_FLOW || k == VIEW_FLOW_W0)
 		{
+		int const a = (k == VIEW_FLOW) ? 0 : 3;
 		#pragma acc serial present(GC[0:1], v[0:1], ma[0:1]) async(QUEUE_DEVICE)
 			{
-			v->lattice = ma->lattice_aux[0];
+			v->lattice = ma->lattice_aux[a];
 			v->Z = GC->Z;
 			}
 		return v;

@@ -1790,6 +1790,32 @@ static Meas_Utils *gradflow_aux(Gauge_Conf const *const GC, int const dev, Meas_
 	}
 
 
+// configuration with lattice = lattice_aux[3] and Z = GC->Z, as gradflow_aux: on the device holding GC the view
+// VIEW_FLOW_W0, otherwise w0_host
+static Gauge_Conf *gradflow_w0(Gauge_Conf const *const GC, int const dev, Meas_Utils *const ma, Gauge_Conf *const w0_host)
+	{
+	if(dev) return gauge_conf_view(GC, VIEW_FLOW_W0);
+	w0_host->lattice = ma->lattice_aux[3];
+	w0_host->Z = GC->Z;
+	return w0_host;
+	}
+
+
+// store the matrix a into the link A and unitarize it: the same result as store_link followed by unitarize_f; for
+// SU(N), N > 2, only the check is inline, the projection of the links that fail it is called (unitarize_project_f)
+ACC_ROUTINE_SEQ
+static inline void store_unitarized_link(GAUGE_ELEM *A, GAUGE_GROUP *a)
+	{
+	#if NCOLOR > 2
+	store_link(A, a);
+	if(scheck_SuN(a) == 1) unitarize_project_f(A);
+	#else
+	unitarize(a);
+	store_link(A, a);
+	#endif
+	}
+
+
 // perform a single step of the Runge Kutta integrator for the Wilson flow
 // as described in Luscher arXiv:1006.4518 app. C
 // (on the device holding GC if gc_on_device, with the auxiliary lattices of that device)
@@ -1902,11 +1928,12 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
                                     Meas_Utils *meas_aux)
 	{
 	int const dev = gc_on_device(GC);
-	Gauge_Conf helper_host, *helper;
+	Gauge_Conf helper_host, *helper, w0_host;
 	Meas_Utils *const ma = gradflow_aux(GC, dev, meas_aux, &helper_host, &helper);
+	Gauge_Conf *const w0 = gradflow_w0(GC, dev, ma, &w0_host);
 	long const n_links = STDIM * flow_order_sites(param); // flow order (link_layout.h)
 
-	// initialize: lattice0 = lattice3 = GC
+	// initialize: lattice3 = GC (W_0, read by the first two stages and restored if the step is rejected)
 	#ifdef OPENACC_MODE
 	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], ma[0:1], param[0:1]) async(QUEUE_DEVICE)
 	#endif
@@ -1917,13 +1944,12 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		{
 		long const r = s % (param->d_volume);
 		int const i = (int) ((s - r) / (param->d_volume));
-		copy_link(LINK(ma->lattice_aux[0], r, i, param), LINK(GC->lattice, r, i, param));
 		copy_link(LINK(ma->lattice_aux[3], r, i, param), LINK(GC->lattice, r, i, param));
 		}
 
-	// now GC = lattice0 = lattice3 = W_0, lattice1 = lattice2 = uninitialized
+	// now GC = lattice3 = W_0, lattice0 = lattice1 = lattice2 = uninitialized
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], helper[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], w0[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -1935,8 +1961,8 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		int const dir = flow_order_link_dir(s);
 		GAUGE_GROUP staple, aux, link;
 
-		calcstaples_wilson(helper, geo, param, r, dir, &staple);   // staple   = staple(W_0)
-		load_link(&link, LINK(ma->lattice_aux[0], r, dir, param)); // link     = link(W_0)
+		calcstaples_wilson(w0, geo, param, r, dir, &staple);       // staple   = staple(W_0)
+		load_link(&link, LINK(ma->lattice_aux[3], r, dir, param)); // link     = link(W_0)
 		times(&aux, &link, &staple);                               // aux      = force(W_0)
 		times_equal_real(&aux, -dt);                               // aux      = -dt*force(W_0) = Z_0
 		store_link(LINK(ma->lattice_aux[1], r, dir, param), &aux); // lattice1 = Z_0
@@ -1945,7 +1971,7 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		times_fll(LINK(GC->lattice, r, dir, param), &aux, &link);  // GC       = exp(1/4*Z_0)*W_0 = W_1
 		}
 
-	// now GC = W_1, lattice0 = lattice3 = W_0, lattice1 = Z_0, lattice2 = uninitialized
+	// now GC = W_1, lattice3 = W_0, lattice1 = Z_0, lattice0 = lattice2 = uninitialized
 	#ifdef OPENACC_MODE
 	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
 	#endif
@@ -1968,7 +1994,7 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		times_equal_real(&aux2, 2.0);                                                                       // aux2   = 2*Z_1
 		minus_equal_lf(&aux2, LINK(ma->lattice_aux[1], r, dir, param));                                     // aux2   = 2*Z_1-Z_0
 		taexp(&aux2);                                                                                       // aux2   = exp(2*Z_1-Z_0)
-		times_flf(LINK(ma->lattice_aux[2], r, dir, param), &aux2, LINK(ma->lattice_aux[0], r, dir, param)); // lattice2 = exp(2*Z_1-Z_0)*W_0
+		times_flf(LINK(ma->lattice_aux[2], r, dir, param), &aux2, LINK(ma->lattice_aux[3], r, dir, param)); // lattice2 = exp(2*Z_1-Z_0)*W_0
 
 		times_equal_real(&aux, 8.0 / 9.0);                                                     // aux      = 8/9*Z_1
 		minus_equal_times_real_lf(&aux, LINK(ma->lattice_aux[1], r, dir, param), 17.0 / 36.0); // aux      = 8/9*Z_1 - 17/36*Z_0
@@ -1978,18 +2004,21 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		}
 
 	// now GC = W_1, lattice0 = W_2, lattice1 = (8/9)Z_1-(17/36)Z_0, lattice2 = W'_2, lattice3 = W_0
+	// last stage, error dist(W_3, W'_2) and unitarization in the same loop (each iteration reads and writes only its own
+	// link of GC and of lattice2; the maximum does not depend on the order)
+	double max_loc = 0.0;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], helper[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) reduction(max : max_loc) present(GC[0:1], helper[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
 	#endif
 	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS)
+	#pragma omp parallel for num_threads(NTHREADS) reduction(max : max_loc)
 	#endif
 	for(long s = 0; s < n_links; s++)
 		{
 		long const r = flow_order_link_site(s, param);
 		if(r < 0) continue;
 		int const dir = flow_order_link_dir(s);
-		GAUGE_GROUP staple, aux, link;
+		GAUGE_GROUP staple, aux, link, w3;
 
 		calcstaples_wilson(helper, geo, param, r, dir, &staple);       // staple = staple(W_2)
 		load_link(&link, LINK(ma->lattice_aux[0], r, dir, param));     // link   = link(W_2)
@@ -1997,27 +2026,14 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 		times_equal_real(&aux, -dt * 3.0 / 4.0);                       // aux    = -3/4*dt*force(W_2) = 3/4*Z_2
 		minus_equal_lf(&aux, LINK(ma->lattice_aux[1], r, dir, param)); // aux    = (3/4)Z_2-(8/9)Z_1+(17/36)Z_0
 		taexp(&aux);                                                   // aux    = exp((3/4)Z_2-(8/9)Z_1+(17/36)Z_0)
-		times_fll(LINK(GC->lattice, r, dir, param), &aux, &link);      // GC     = exp((3/4)Z_2-(8/9)Z_1+(17/36)Z_0)*W_2 = W_3
-		}
+		times(&w3, &aux, &link);                                       // w3     = exp((3/4)Z_2-(8/9)Z_1+(17/36)Z_0)*W_2 = W_3
 
-	// now GC = W_3, lattice0 = W_2, lattice1 = (8/9)Z_1-(17/36)Z_0, lattice2 = W'_2, lattice3 = W_0
-	// error calculation, dist(W_3, W'_2), and final unitarization (maximum: independent of the order)
-	double max_loc = 0.0;
-	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) reduction(max : max_loc) present(GC[0:1], ma[0:1], param[0:1]) async(QUEUE_DEVICE)
-	#endif
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS) reduction(max : max_loc)
-	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
-		{
-		long const r = s % (param->d_volume);
-		int const dir = (int) ((s - r) / (param->d_volume));
-
-		minus_equal_ff(LINK(ma->lattice_aux[2], r, dir, param), LINK(GC->lattice, r, dir, param));
-		double const dist = norm_f(LINK(ma->lattice_aux[2], r, dir, param));
+		load_link(&aux, LINK(ma->lattice_aux[2], r, dir, param)); // aux = W'_2
+		minus_equal(&aux, &w3);                                   // aux = W'_2 - W_3
+		double const dist = norm(&aux);
 		if(dist > max_loc) max_loc = dist;
-		unitarize_f(LINK(GC->lattice, r, dir, param));
+
+		store_unitarized_link(LINK(GC->lattice, r, dir, param), &w3); // GC = W_3, unitarized
 		}
 	wait_device_queue(dev);
 

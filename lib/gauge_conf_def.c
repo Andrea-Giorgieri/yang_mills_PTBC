@@ -24,6 +24,20 @@
 #include "../include/tens_prod.h"
 
 
+#if NCOLOR > 2
+// projection onto SU(N) of the link A (declared in gauge_conf.h; kept in this file so that it is not inlined into the
+// flow kernels of gauge_conf_upd.c)
+ACC_ROUTINE_SEQ
+void unitarize_project_f(GAUGE_ELEM *A)
+	{
+	GAUGE_GROUP a;
+	load_link(&a, A);
+	unitarize_project_SuN(&a);
+	store_link(A, &a);
+	}
+#endif
+
+
 // lattice and its copy (storage of include/link_layout.h)
 void allocate_lattice_with_copy(Gauge_Conf *GC, GParam const *const param)
 	{

@@ -101,6 +101,7 @@ typedef enum
 	VIEW_COPY,      // lattice = lattice_copy, Z = Z_copy
 	VIEW_COLD_COPY, // lattice = lattice_copy_cold, Z = Z_copy
 	VIEW_FLOW,      // lattice = device_meas_aux()->lattice_aux[0] (on the device of the slot), Z = Z (gradient flow)
+	VIEW_FLOW_W0,   // lattice = device_meas_aux()->lattice_aux[3] (on the device of the slot), Z = Z (adaptive flow, W_0)
 	NUM_VIEWS
 	} View_Kind;
 

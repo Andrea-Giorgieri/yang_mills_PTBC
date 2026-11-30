@@ -65,6 +65,15 @@ typedef struct Gauge_Conf
 	} Gauge_Conf;
 
 
+#if NCOLOR > 2
+// projection onto SU(N) of the link A (unitarize_project_SuN of sun.h), defined in lib/gauge_conf_def.c, outside the
+// translation unit of the gradient flow that calls it: the temporaries of the iteration do not enter the registers and
+// the local memory of the flow kernels, which call it only for the links that fail scheck_SuN
+ACC_ROUTINE_SEQ
+void unitarize_project_f(GAUGE_ELEM *A);
+#endif
+
+
 // generator to be used for the update of the links of site r of configuration GCp:
 // Philox: the stream of the site; dSFMT: the generator of the calling thread (as in the original code)
 #ifdef RNG_PHILOX_MODE

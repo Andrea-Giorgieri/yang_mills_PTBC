@@ -1282,44 +1282,49 @@ static inline void bad_cool_SuN(SuN *link, SuN const *const staple)
 	}
 
 
-// unitarize A
+// projection of A onto SU(N) by cooling, the iteration of unitarize_SuN (called when scheck_SuN(A) fails)
 ACC_ROUTINE_SEQ
-static inline void unitarize_SuN(SuN *restrict A)
+static inline void unitarize_project_SuN(SuN *restrict A)
 	{
 	SuN F;                   // F = A^{dag}, force to unitarize A by cooling
 	SuN G, G_old;            // current and previous guess for unitarized A
 	SuN H, H_copy, H_square; // helpers to check convergence of unitarization
 
+	// use A^{dag} as force
+	equal_dag_SuN(&F, A);
+
+	// guess initialized to identity
+	one_SuN(&G);
+	double check = 1.0;
+	while(check > MIN_VALUE)
+		{
+		// store old guess
+		equal_SuN(&G_old, &G);
+
+		// get new guess by cooling
+		cool_SuN(&G, &F);
+
+		// calculate the distance between old guess G_old and new guess G:
+		// check = sqrt(|ReTr[(G-G_old)^2]|/N^2)
+		equal_SuN(&H, &G);
+		minus_equal_SuN(&H, &G_old);
+		equal_SuN(&H_copy, &H);
+		times_SuN(&H_square, &H, &H_copy);
+		check = sqrt(fabs(retr_SuN(&H_square)) / (double) NCOLOR);
+		}
+
+	// replace A with G (U if C was applied)
+	equal_SuN(A, &G);
+	}
+
+
+// unitarize A
+ACC_ROUTINE_SEQ
+static inline void unitarize_SuN(SuN *restrict A)
+	{
 	// check if A needs re-unitarization: check_SuN(A) passes (=0) if
 	// |A * A^{dag} - 1| < MIN_VALUE and |det(A) - 1| < MIN_VALUE
-	if(scheck_SuN(A) == 1)
-		{
-		// use A^{dag} as force
-		equal_dag_SuN(&F, A);
-
-		// guess initialized to identity
-		one_SuN(&G);
-		double check = 1.0;
-		while(check > MIN_VALUE)
-			{
-			// store old guess
-			equal_SuN(&G_old, &G);
-
-			// get new guess by cooling
-			cool_SuN(&G, &F);
-
-			// calculate the distance between old guess G_old and new guess G:
-			// check = sqrt(|ReTr[(G-G_old)^2]|/N^2)
-			equal_SuN(&H, &G);
-			minus_equal_SuN(&H, &G_old);
-			equal_SuN(&H_copy, &H);
-			times_SuN(&H_square, &H, &H_copy);
-			check = sqrt(fabs(retr_SuN(&H_square)) / (double) NCOLOR);
-			}
-
-		// replace A with G (U if C was applied)
-		equal_SuN(A, &G);
-		}
+	if(scheck_SuN(A) == 1) unitarize_project_SuN(A);
 	}
 
 

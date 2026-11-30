@@ -358,6 +358,29 @@ static inline void times_SuN(SuN *restrict A, SuN const *const restrict B, SuN c
 	}
 
 
+// A=B*B (the same products as times_SuN(A, B, B), which is not allowed: the operands of times_SuN must be distinct)
+ACC_ROUTINE_SEQ
+static inline void square_SuN(SuN *restrict A, SuN const *const restrict B)
+	{
+	#ifdef DEBUG
+	ASSERT_DEV(A != B, "the same pointer is used twice");
+	#endif
+
+	for(int i = 0; i < NCOLOR; i++)
+		{
+		for(int j = 0; j < NCOLOR; j++)
+			{
+			double complex sum = 0.0 + 0.0 * I;
+			for(int k = 0; k < NCOLOR; k++)
+				{
+				sum += B->comp[m(i, k)] * B->comp[m(k, j)];
+				}
+			A->comp[m(i, j)] = sum;
+			}
+		}
+	}
+
+
 // A=B^{dag}*C
 // times_dag1_SuN with strided operands: element k of A, B, C at X[k * sX]
 ACC_ROUTINE_SEQ
@@ -1331,46 +1354,221 @@ static inline void ta_SuN(SuN *restrict A)
 	}
 
 
-// exponential of the traceless antihermitian part
+// X = traceless antihermitian part of A (the same operations as ta_SuN)
+ACC_ROUTINE_SEQ
+static inline void ta_part_SuN(SuN *restrict X, SuN const *const restrict A)
+	{
+	for(int i = 0; i < NCOLOR; i++)
+		{
+		for(int j = 0; j < NCOLOR; j++)
+			{
+			X->comp[m(i, j)] = (A->comp[m(i, j)] - conj(A->comp[m(j, i)])) * 0.5;
+			}
+		}
+
+	double complex trace = X->comp[m(0, 0)];
+	for(int i = 1; i < NCOLOR; i++)
+		{
+		trace += X->comp[m(i, i)];
+		}
+	trace /= (double) NCOLOR;
+
+	for(int i = 0; i < NCOLOR; i++)
+		{
+		X->comp[m(i, i)] -= trace;
+		}
+	}
+
+
+// A = exp(X) for X traceless antihermitian (X is overwritten): Taylor polynomial of X / 2^s, squared s times, with the
+// smallest s >= 0 such that n = ||X||_F / 2^s <= theta and the smallest order m >= 1 such that n^(m+1) / (m+1)! <= tol.
+// The Frobenius norm is submultiplicative, so the truncation error of the polynomial relative to exp(X / 2^s) is below
+// tol / (1 - n / (m + 2)) (all the neglected terms); the order is at most the one needed for n = theta.
+// Ref: SIAM J. Matrix Anal. Appl. 26(4), 1179-1193, 2005.
+ACC_ROUTINE_SEQ
+static inline void exp_taylor_scaling_squaring_SuN(SuN *restrict A, SuN *restrict X, double const theta, double const tol)
+	{
+	SuN tmp;
+
+	// Frobenius norm of X
+	double norm = 0.0;
+	for(int i = 0; i < NCOLOR * NCOLOR; i++)
+		{
+		norm += creal(X->comp[i]) * creal(X->comp[i]) + cimag(X->comp[i]) * cimag(X->comp[i]);
+		}
+	norm = sqrt(norm);
+
+	// Halve until small enough; s = number of squarings needed at the end
+	int s = 0;
+	double scale = 1.0;
+	while(norm > theta)
+		{
+		norm *= 0.5;
+		scale *= 0.5;
+		s++;
+		}
+	for(int i = 0; i < NCOLOR * NCOLOR; i++)
+		{
+		X->comp[i] *= scale; // exact: power of 2
+		}
+
+	// Taylor order: term = n^(order+1) / (order+1)!
+	int order = 1;
+	double term = norm * norm * 0.5; // n^(order+1) / (order+1)!
+	while(term > tol)
+		{
+		order++;
+		term *= norm / (double) (order + 1);
+		}
+
+	// Horner scheme: exp(X) ~ 1 + X(1 + X/2(1 + X/3(... (1 + X/order))))
+	// Innermost bracket first
+	double inv = 1.0 / (double) order;
+	for(int i = 0; i < NCOLOR * NCOLOR; i++)
+		{
+		A->comp[i] = X->comp[i] * inv;
+		}
+	for(int i = 0; i < NCOLOR; i++)
+		{
+		A->comp[m(i, i)] += 1.0;
+		}
+	for(int k = order - 1; k >= 1; k--)
+		{
+		times_SuN(&tmp, X, A);
+		inv = 1.0 / (double) k;
+		for(int i = 0; i < NCOLOR * NCOLOR; i++)
+			{
+			A->comp[i] = tmp.comp[i] * inv;
+			}
+		for(int i = 0; i < NCOLOR; i++)
+			{
+			A->comp[m(i, i)] += 1.0;
+			}
+		}
+
+	// Undo the scaling by squaring
+	for(int k = 0; k < s; k++)
+		{
+		square_SuN(&tmp, A);
+		equal_SuN(A, &tmp);
+		}
+	}
+
+
+#if NCOLOR == 3
+// A = exp(X) for X traceless antihermitian 3x3 (X is overwritten), closed form from the Cayley-Hamilton theorem:
+// with Q = -iX hermitian traceless, exp(iQ) = f0 + f1 Q + f2 Q^2; c0 = det(Q) = Tr(Q^3)/3, c1 = Tr(Q^2)/2 fix f0, f1, f2
+// For c1 < EXP_CH_SMALL_C1 (||Q||_F < 1.5e-3) the coefficients come from the Taylor series, reduced with Q^3 = c1 Q + c0.
+// Ref: Phys. Rev. D 69, 054501 (2004), hep-lat/0311018, eqs. 23-34.
+#define EXP_CH_SMALL_C1 1.0e-6
+#define EXP_CH_SMALL_TERMS 7
+ACC_ROUTINE_SEQ
+static inline void exp_cayley_hamilton_SuN(SuN *restrict A, SuN *restrict X)
+	{
+	SuN Q2;
+
+	for(int i = 0; i < NCOLOR * NCOLOR; i++)
+		{
+		X->comp[i] = cimag(X->comp[i]) - creal(X->comp[i]) * I; // Q = -iX
+		}
+	square_SuN(&Q2, X);
+
+	double const c1 = 0.5 * (creal(Q2.comp[m(0, 0)]) + creal(Q2.comp[m(1, 1)]) + creal(Q2.comp[m(2, 2)]));
+	double c0 = 0.0;
+	for(int i = 0; i < NCOLOR; i++)
+		{
+		for(int j = 0; j < NCOLOR; j++)
+			{
+			c0 += creal(X->comp[m(i, j)] * Q2.comp[m(j, i)]);
+			}
+		}
+	c0 /= 3.0;
+
+	double complex f0, f1, f2;
+	if(c1 < EXP_CH_SMALL_C1)
+		{
+		// exp(iQ) = sum_n i^n Q^n / n!, Q^n = a_n + b_n Q + d_n Q^2
+		double a = 0.0, b = 0.0, d = 1.0; // Q^2
+		double fact = 0.5;                // 1 / 2!
+		double complex in = -1.0;         // i^2
+		f0 = 1.0;
+		f1 = I;
+		f2 = -0.5;
+		for(int n = 3; n <= EXP_CH_SMALL_TERMS; n++)
+			{
+			double const a_new = c0 * d;
+			double const b_new = a + c1 * d;
+			d = b;
+			a = a_new;
+			b = b_new;
+			fact /= (double) n;
+			in *= I;
+			f0 += in * fact * a;
+			f1 += in * fact * b;
+			f2 += in * fact * d;
+			}
+		}
+	else
+		{
+		double const c0abs = fabs(c0);
+		double const sq = sqrt(c1 / 3.0);
+		double ratio = c0abs / (2.0 * sq * sq * sq); // c0 / c0_max
+		if(ratio > 1.0) ratio = 1.0;
+		double const theta = acos(ratio);
+		double const u = sq * cos(theta / 3.0);
+		double const w = sqrt(c1) * sin(theta / 3.0);
+		double const u2 = u * u;
+		double const w2 = w * w;
+		double const cw = cos(w);
+		double const xi0 = (fabs(w) < 0.05) ? 1.0 - w2 / 6.0 * (1.0 - w2 / 20.0 * (1.0 - w2 / 42.0)) : sin(w) / w;
+		double complex const e2iu = cos(2.0 * u) + sin(2.0 * u) * I;
+		double complex const emiu = cos(u) - sin(u) * I;
+		double const den = 1.0 / (9.0 * u2 - w2);
+
+		f0 = ((u2 - w2) * e2iu + emiu * (8.0 * u2 * cw + 2.0 * u * (3.0 * u2 + w2) * xi0 * I)) * den;
+		f1 = (2.0 * u * e2iu - emiu * (2.0 * u * cw - (3.0 * u2 - w2) * xi0 * I)) * den;
+		f2 = (e2iu - emiu * (cw + 3.0 * u * xi0 * I)) * den;
+		if(c0 < 0.0) // f_j(-c0) = (-1)^j conj(f_j(c0))
+			{
+			f0 = conj(f0);
+			f1 = -conj(f1);
+			f2 = conj(f2);
+			}
+		}
+
+	for(int i = 0; i < NCOLOR * NCOLOR; i++)
+		{
+		A->comp[i] = f1 * X->comp[i] + f2 * Q2.comp[i];
+		}
+	for(int i = 0; i < NCOLOR; i++)
+		{
+		A->comp[m(i, i)] += f0;
+		}
+	}
+#endif
+
+
+// parameters of the Taylor scaling and squaring exponential (N >= 4): scaling threshold and truncation bound
+// 2^-53 ~ 1.1e-16 (order at most 12 for theta = 1/4; no squaring for the ||X||_F <= 0.15 of the gradient flow);
+// chosen with src/debug_exponential.c
+#define TAEXP_THETA 0.25
+#define TAEXP_TOL 0x1p-53
+
+
+// exponential of the traceless antihermitian part, without iterative unitarization:
+// closed form (Cayley-Hamilton) for N = 3, Taylor scaling and squaring for N >= 4
 ACC_ROUTINE_SEQ
 static inline void taexp_SuN(SuN *restrict A)
 	{
-	#ifdef __INTEL_COMPILER
-	__assume_aligned(&(A->comp), DOUBLE_ALIGN);
+	SuN X;
+
+	ta_part_SuN(&X, A);
+
+	#if NCOLOR == 3
+	exp_cayley_hamilton_SuN(A, &X);
+	#else
+	exp_taylor_scaling_squaring_SuN(A, &X, TAEXP_THETA, TAEXP_TOL);
 	#endif
-
-	SuN aux, uno, res;
-
-	equal_SuN(&aux, A);
-	ta_SuN(&aux);
-
-	one_SuN(&uno);
-
-	// now aux is the traceless antihermitian part of the initial matrix
-	// and we use
-	// exp(x)=1+x(1+x/2(1+x/3*(1+x/4*(1+x/5*....
-
-	equal_SuN(&res, &aux);
-	times_equal_real_SuN(&res, 1.0 / 5.0);
-	plus_equal_SuN(&res, &uno);
-
-	times_equal_SuN(&res, &aux);
-	times_equal_real_SuN(&res, 1.0 / 4.0);
-	plus_equal_SuN(&res, &uno);
-
-	times_equal_SuN(&res, &aux);
-	times_equal_real_SuN(&res, 1.0 / 3.0);
-	plus_equal_SuN(&res, &uno);
-
-	times_equal_SuN(&res, &aux);
-	times_equal_real_SuN(&res, 1.0 / 2.0);
-	plus_equal_SuN(&res, &uno);
-
-	times_equal_SuN(&res, &aux);
-	plus_equal_SuN(&res, &uno);
-
-	unitarize_SuN(&res);
-	equal_SuN(A, &res);
 	}
 
 

@@ -10,6 +10,7 @@ bin_PROGRAMS = conf_check \
             debug_device \
             debug_device_data \
             debug_link_layout \
+            debug_exponential \
             yang_mills_gpu_plan \
             yang_mills_local_agf \
             yang_mills_local_pt_agf \
@@ -157,6 +158,20 @@ debug_sun_SOURCES=./src/debug_sun.c \
                   $(random) \
                   $(su2) \
                   $(sun)
+
+debug_exponential_SOURCES=./src/debug_exponential.c \
+                  $(timing) \
+                  $(align) \
+                  $(dSFMT) \
+                  $(endian) \
+                  $(gauge_group) \
+                  $(geometry) \
+                  $(gparam) \
+                  ./include/macro.h \
+                  $(random) \
+                  $(su2) \
+                  $(sun) \
+                  $(u1)
 
 debug_u1_SOURCES=./src/debug_u1.c \
                   $(timing) \

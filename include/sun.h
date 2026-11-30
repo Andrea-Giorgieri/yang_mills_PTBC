@@ -730,6 +730,40 @@ static inline double retr_SuN(SuN const *const restrict A)
 	}
 
 
+// ReTr[A * B]/N without the product matrix: Re sum_ij A_ij B_ji / N (N^2 products instead of N^3; the rounding differs
+// from retr_SuN of times_SuN)
+ACC_ROUTINE_SEQ
+static inline double retr_times_SuN(SuN const *const A, SuN const *const B)
+	{
+	double res = 0.0;
+	for(int i = 0; i < NCOLOR; i++)
+		{
+		for(int j = 0; j < NCOLOR; j++)
+			{
+			double complex const a = A->comp[m(i, j)];
+			double complex const b = B->comp[m(j, i)];
+			res += creal(a) * creal(b) - cimag(a) * cimag(b);
+			}
+		}
+	return res / (double) NCOLOR;
+	}
+
+
+// ReTr[A * B^dag]/N without the product matrix: Re sum_ij A_ij conj(B_ij) / N
+ACC_ROUTINE_SEQ
+static inline double retr_times_dag2_SuN(SuN const *const A, SuN const *const B)
+	{
+	double res = 0.0;
+	for(int k = 0; k < NCOLOR * NCOLOR; k++)
+		{
+		double complex const a = A->comp[k];
+		double complex const b = B->comp[k];
+		res += creal(a) * creal(b) + cimag(a) * cimag(b);
+		}
+	return res / (double) NCOLOR;
+	}
+
+
 // ImTr[A]/N
 ACC_ROUTINE_SEQ
 static inline double imtr_SuN(SuN const *const restrict A)

@@ -281,8 +281,63 @@ void clover(Gauge_Conf const *const GC,
 	}
 
 
+// ReTr[T T]/N of the traceless antihermitian part T of the clover C (C is overwritten by T): the contribution of one
+// plane to the clover energy (SU(N), N > 2: the trace without the product matrix, retr_times_SuN)
+ACC_ROUTINE_SEQ
+static inline double clover_plane_energy(GAUGE_GROUP *C)
+	{
+	ta(C);
+	#if NCOLOR > 2
+	return retr_times_SuN(C, C);
+	#else
+	GAUGE_GROUP aux;
+	equal(&aux, C);
+	times_equal(&aux, C);
+	return retr(&aux);
+	#endif
+	}
+
+
+#if STDIM == 4 && NCOLOR > 1
+// ReTr[C_rs C_mn^dag]/N - ReTr[C_rs C_mn]/N: the contribution of the plane pair (mn, rs) to the topological charge
+// (SU(N), N > 2: the traces without the product matrices)
+ACC_ROUTINE_SEQ
+static inline double clover_pair_charge(GAUGE_GROUP const *const C_mn, GAUGE_GROUP const *const C_rs)
+	{
+	#if NCOLOR > 2
+	return retr_times_dag2_SuN(C_rs, C_mn) - retr_times_SuN(C_rs, C_mn);
+	#else
+	GAUGE_GROUP aux;
+	times_dag2(&aux, C_rs, C_mn);
+	double const real1 = retr(&aux);
+	times(&aux, C_rs, C_mn);
+	return real1 - retr(&aux);
+	#endif
+	}
+
+
+// normalization of the local topological charge at site r: Nc from retr() = 1/N ReTr[], bulk factor Z if using OBC,
+// 1 / (128 * pi ** 2) from the definition
+ACC_ROUTINE_SEQ
+static inline double topcharge_norm(Gauge_Conf const *const GC, GParam const *const param, long const r)
+	{
+	double charge_norm = NCOLOR / (128.0 * PI * PI);
+	#ifdef THETA_MODE
+	if(param->d_meas_effective_charge) charge_norm *= creal(ZF(GC->Z, r, param->d_n_planes, param));
+	#else
+	(void) GC;
+	(void) param;
+	(void) r;
+	#endif
+	return charge_norm;
+	}
+#endif
+
+
 // compute the clover discretization of
 // sum_{\mu\nu} Tr(F_{\mu\nu}F_{\mu\nu})/2
+// (planes in the order 01, 02, ...: the directions are compile-time constants once the loops are unrolled, fewer
+// registers than the pair order of loc_clover_energy_charge, whose per-site energy differs from this one by rounding)
 ACC_ROUTINE_SEQ
 double loc_clover_energy(Gauge_Conf const *const GC,
                          Geometry const *const geo,
@@ -295,17 +350,49 @@ double loc_clover_energy(Gauge_Conf const *const GC,
 		{
 		for(int j = i + 1; j < STDIM; j++)
 			{
-			GAUGE_GROUP aux1, aux2;
-			clover(GC, geo, param, r, i, j, &aux1);
-			ta(&aux1);
-			equal(&aux2, &aux1);
-			times_equal(&aux1, &aux2);
-			res += retr(&aux1);
+			GAUGE_GROUP aux;
+			clover(GC, geo, param, r, i, j, &aux);
+			res += clover_plane_energy(&aux);
 			}
 		}
 
 	return -(double) NCOLOR * res / 16;
 	}
+
+
+#if STDIM == 4 && NCOLOR > 1
+// clover energy and topological charge of site r from the same six clovers, the planes in the order of the pairs of
+// g_indep_perm_dir: the charge bit for bit as loc_topcharge, the energy as loc_clover_energy up to the rounding of the
+// sum over the planes
+ACC_ROUTINE_SEQ
+static inline void loc_clover_energy_charge(Gauge_Conf const *const GC,
+                                            Geometry const *const geo,
+                                            GParam const *const param,
+                                            long const r,
+                                            double *const energy,
+                                            double *const charge)
+	{
+	double res = 0.0;
+	double loc_charge = 0.0;
+	int sign = -1;
+
+	for(int i = 0; i < 3; i++)
+		{
+		GAUGE_GROUP C_mu_nu, C_rho_sigma;
+		clover(GC, geo, param, r, g_indep_perm_dir[0][i], g_indep_perm_dir[1][i], &C_mu_nu);
+		clover(GC, geo, param, r, g_indep_perm_dir[2][i], g_indep_perm_dir[3][i], &C_rho_sigma);
+
+		loc_charge += (double) sign * clover_pair_charge(&C_mu_nu, &C_rho_sigma);
+		sign = -sign;
+
+		res += clover_plane_energy(&C_mu_nu);
+		res += clover_plane_energy(&C_rho_sigma);
+		}
+
+	*energy = -(double) NCOLOR * res / 16;
+	*charge = loc_charge * topcharge_norm(GC, param, r);
+	}
+#endif
 
 
 // compute and write to binary file the clover energy density
@@ -354,6 +441,47 @@ void clover_disc_energy(Gauge_Conf const *const GC,
 		}
 	wait_device_queue(dev);
 	*energy = res * param->d_inv_vol;
+	}
+
+
+// average clover energy density (as clover_disc_energy) and topological charge (as topcharge) in one pass over the
+// lattice: in 4D the six clovers of a site are computed once for both (loc_clover_energy_charge; the same charge as
+// topcharge, the energy up to rounding); otherwise the two functions
+void clover_energy_and_topcharge(Gauge_Conf const *const GC,
+                                 Geometry const *const geo,
+                                 GParam const *const param,
+                                 double *const energy,
+                                 double *const charge)
+	{
+	#if STDIM == 4 && NCOLOR > 1
+	double res_e = 0.0, res_q = 0.0;
+	int const dev = gc_on_device(GC);
+	long const n_sites = flow_order_sites(param); // flow order (link_layout.h): neighbours reused from the cache
+
+	#ifdef OPENACC_MODE
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res_e, res_q) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#endif
+	#ifdef OPENMP_MODE
+	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : res_e, res_q)
+	#endif
+	for(long s = 0; s < n_sites; s++)
+		{
+		long const r = flow_order_site(s, param);
+		if(r >= 0)
+			{
+			double e, q;
+			loc_clover_energy_charge(GC, geo, param, r, &e, &q);
+			res_e += e;
+			res_q += q;
+			}
+		}
+	wait_device_queue(dev);
+	*energy = res_e * param->d_inv_vol;
+	*charge = res_q;
+	#else
+	clover_disc_energy(GC, geo, param, energy);
+	*charge = topcharge(GC, geo, param);
+	#endif
 	}
 
 
@@ -609,38 +737,20 @@ double loc_topcharge(Gauge_Conf const *const GC,
 	{
 	#if (STDIM==4 && NCOLOR>1)
 
-	// topcharge normalization: Nc from retr() = 1/N ReTr[], bulk factor Z if using OBC, 1 / (128 * pi ** 2) from definition
-	double charge_norm = NCOLOR / (128.0 * PI * PI);
-	#ifdef THETA_MODE
-	if(param->d_meas_effective_charge)
-		charge_norm *= creal(ZF(GC->Z, r, param->d_n_planes, param));
-	#endif
-
 	int sign = -1;
 	double loc_charge = 0.0;
 
 	for(int i = 0; i < 3; i++)
 		{
-		int const mu = g_indep_perm_dir[0][i];
-		int const nu = g_indep_perm_dir[1][i];
-		int const rho = g_indep_perm_dir[2][i];
-		int const sigma = g_indep_perm_dir[3][i];
+		GAUGE_GROUP C_mu_nu, C_rho_sigma;
+		clover(GC, geo, param, r, g_indep_perm_dir[0][i], g_indep_perm_dir[1][i], &C_mu_nu);
+		clover(GC, geo, param, r, g_indep_perm_dir[2][i], g_indep_perm_dir[3][i], &C_rho_sigma);
 
-		GAUGE_GROUP C_mu_nu, C_rho_sigma, C_tmp;
-
-		clover(GC, geo, param, r, mu, nu, &C_mu_nu);
-		clover(GC, geo, param, r, rho, sigma, &C_rho_sigma);
-
-		times_dag2(&C_tmp, &C_rho_sigma, &C_mu_nu); // C_tmp = C_rho_sigma * C_mu_nu^{dag}
-		double const real1 = retr(&C_tmp);
-
-		times(&C_tmp, &C_rho_sigma, &C_mu_nu); // C_tmp = C_rho_sigma * C_mu_nu
-		double const real2 = retr(&C_tmp);
-
-		loc_charge += (double) sign * (real1 - real2);
+		// ReTr[C_rho_sigma C_mu_nu^{dag}]/N - ReTr[C_rho_sigma C_mu_nu]/N
+		loc_charge += (double) sign * clover_pair_charge(&C_mu_nu, &C_rho_sigma);
 		sign = -sign;
 		}
-	return loc_charge * charge_norm;
+	return loc_charge * topcharge_norm(GC, param, r);
 
 	#elif (STDIM == 2 && NCOLOR == 1)
 
@@ -1444,9 +1554,10 @@ void perform_measures_localobs_hot(Gauge_Conf *const GC, Geometry const *const g
 
 	// perform meas
 	if(param->d_plaquette_meas == 1) plaquette(GC, geo, param, &plaqs, &plaqt);
-	if(param->d_clover_energy_meas == 1) clover_disc_energy(GC, geo, param, &clover_energy);
+	if(param->d_clover_energy_meas == 1 && param->d_charge_meas == 1) clover_energy_and_topcharge(GC, geo, param, &clover_energy, &charge);
+	else if(param->d_clover_energy_meas == 1) clover_disc_energy(GC, geo, param, &clover_energy);
+	else if(param->d_charge_meas == 1) charge = topcharge(GC, geo, param);
 	if(param->d_energy_density_meas == 1) energy_density(GC, geo, param, meas_aux, 0);
-	if(param->d_charge_meas == 1) charge = topcharge(GC, geo, param);
 	if(param->d_charge_density_meas == 1) charge_density(GC, geo, param, meas_aux, 0);
 	if(param->d_polyakov_meas == 1) for(i = 0; i < STDIM; i++) polyakov(GC, geo, param, i, 1, &(polyre[i]), &(polyim[i]));
 	if(param->d_polyakov_powers_meas == 1) polyakov_powers(GC, geo, param, 0, polyre_pwrs, polyim_pwrs);
@@ -1493,9 +1604,11 @@ void perform_measures_aux(Gauge_Conf *const GC, Geometry const *const geo, GPara
 		plaquette(GC, geo, param, &plaqs, &plaqt);
 		meas_aux->meanplaq[meas_count] = ((STDIM - 2.0) * plaqs + 2.0 * plaqt) / STDIM;
 		}
-	if(param->d_clover_energy_meas == 1) clover_disc_energy(GC, geo, param, &(meas_aux->clover_energy[meas_count]));
+	if(param->d_clover_energy_meas == 1 && param->d_charge_meas == 1)
+		clover_energy_and_topcharge(GC, geo, param, &(meas_aux->clover_energy[meas_count]), &(meas_aux->charge[meas_count]));
+	else if(param->d_clover_energy_meas == 1) clover_disc_energy(GC, geo, param, &(meas_aux->clover_energy[meas_count]));
+	else if(param->d_charge_meas == 1) meas_aux->charge[meas_count] = topcharge(GC, geo, param);
 	if(param->d_energy_density_meas == 1) energy_density(GC, geo, param, meas_aux, meas_count + 1);
-	if(param->d_charge_meas == 1) meas_aux->charge[meas_count] = topcharge(GC, geo, param);
 	if(param->d_charge_density_meas == 1) charge_density(GC, geo, param, meas_aux, meas_count + 1);
 	if(param->d_polyakov_meas == 1) for(int i = 0; i < STDIM; i++) polyakov(GC, geo, param, i, 1, &(meas_aux->polyre[meas_count][i]), &(meas_aux->polyim[meas_count][i]));
 	if(param->d_multipolyakov_order >= 1) multipolyakov(GC, geo, param, &(meas_aux->multipolyre[meas_count]), &(meas_aux->multipolyim[meas_count]));

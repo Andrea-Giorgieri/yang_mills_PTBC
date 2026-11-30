@@ -443,6 +443,12 @@ void clover_disc_energy(Gauge_Conf const *const GC,
                         GParam const *const param,
                         double *const energy);
 
+void clover_energy_and_topcharge(Gauge_Conf const *const GC,
+                                 Geometry const *const geo,
+                                 GParam const *const param,
+                                 double *const energy,
+                                 double *const charge);
+
 void clover_energy_slices(Gauge_Conf const *const GC,
                           Geometry const *const geo,
                           GParam const *const param,

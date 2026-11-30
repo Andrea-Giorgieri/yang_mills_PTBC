@@ -1802,6 +1802,7 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 	int const dev = gc_on_device(GC);
 	Gauge_Conf helper_host, *helper;
 	Meas_Utils *const ma = gradflow_aux(GC, dev, meas_aux, &helper_host, &helper);
+	long const n_links = STDIM * flow_order_sites(param); // flow order (link_layout.h)
 
 	// initialize: lattice0 = GC
 	#ifdef OPENACC_MODE
@@ -1824,10 +1825,11 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
+	for(long s = 0; s < n_links; s++)
 		{
-		long const r = s % (param->d_volume);
-		int const dir = (int) ((s - r) / (param->d_volume));
+		long const r = flow_order_link_site(s, param);
+		if(r < 0) continue;
+		int const dir = flow_order_link_dir(s);
 		GAUGE_GROUP staple, aux, link;
 
 		calcstaples_wilson(helper, geo, param, r, dir, &staple);   // staple   = staple(W_0)
@@ -1846,10 +1848,11 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
+	for(long s = 0; s < n_links; s++)
 		{
-		long const r = s % (param->d_volume);
-		int const dir = (int) ((s - r) / (param->d_volume));
+		long const r = flow_order_link_site(s, param);
+		if(r < 0) continue;
+		int const dir = flow_order_link_dir(s);
 		GAUGE_GROUP staple, aux, link;
 
 		calcstaples_wilson(GC, geo, param, r, dir, &staple);                                  // staple   = staple(W_1)
@@ -1869,10 +1872,11 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
+	for(long s = 0; s < n_links; s++)
 		{
-		long const r = s % (param->d_volume);
-		int const dir = (int) ((s - r) / (param->d_volume));
+		long const r = flow_order_link_site(s, param);
+		if(r < 0) continue;
+		int const dir = flow_order_link_dir(s);
 		GAUGE_GROUP staple, aux, link;
 
 		calcstaples_wilson(helper, geo, param, r, dir, &staple);       // staple = staple(W_2)
@@ -1900,6 +1904,7 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 	int const dev = gc_on_device(GC);
 	Gauge_Conf helper_host, *helper;
 	Meas_Utils *const ma = gradflow_aux(GC, dev, meas_aux, &helper_host, &helper);
+	long const n_links = STDIM * flow_order_sites(param); // flow order (link_layout.h)
 
 	// initialize: lattice0 = lattice3 = GC
 	#ifdef OPENACC_MODE
@@ -1923,10 +1928,11 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
+	for(long s = 0; s < n_links; s++)
 		{
-		long const r = s % (param->d_volume);
-		int const dir = (int) ((s - r) / (param->d_volume));
+		long const r = flow_order_link_site(s, param);
+		if(r < 0) continue;
+		int const dir = flow_order_link_dir(s);
 		GAUGE_GROUP staple, aux, link;
 
 		calcstaples_wilson(helper, geo, param, r, dir, &staple);   // staple   = staple(W_0)
@@ -1946,10 +1952,11 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
+	for(long s = 0; s < n_links; s++)
 		{
-		long const r = s % (param->d_volume);
-		int const dir = (int) ((s - r) / (param->d_volume));
+		long const r = flow_order_link_site(s, param);
+		if(r < 0) continue;
+		int const dir = flow_order_link_dir(s);
 		GAUGE_GROUP staple, aux, aux2, link;
 
 		calcstaples_wilson(GC, geo, param, r, dir, &staple); // staple = staple(W_1)
@@ -1977,10 +1984,11 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long s = 0; s < STDIM * (param->d_volume); s++)
+	for(long s = 0; s < n_links; s++)
 		{
-		long const r = s % (param->d_volume);
-		int const dir = (int) ((s - r) / (param->d_volume));
+		long const r = flow_order_link_site(s, param);
+		if(r < 0) continue;
+		int const dir = flow_order_link_dir(s);
 		GAUGE_GROUP staple, aux, link;
 
 		calcstaples_wilson(helper, geo, param, r, dir, &staple);       // staple = staple(W_2)

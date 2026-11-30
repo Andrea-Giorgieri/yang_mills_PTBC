@@ -339,6 +339,7 @@ void clover_disc_energy(Gauge_Conf const *const GC,
 	{
 	double res = 0.0;
 	int const dev = gc_on_device(GC);
+	long const n_sites = flow_order_sites(param); // flow order (link_layout.h): neighbours reused from the cache
 
 	#ifdef OPENACC_MODE
 	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
@@ -346,7 +347,11 @@ void clover_disc_energy(Gauge_Conf const *const GC,
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : res)
 	#endif
-	for(long r = 0; r < param->d_volume; r++) res += loc_clover_energy(GC, geo, param, r);
+	for(long s = 0; s < n_sites; s++)
+		{
+		long const r = flow_order_site(s, param);
+		if(r >= 0) res += loc_clover_energy(GC, geo, param, r);
+		}
 	wait_device_queue(dev);
 	*energy = res * param->d_inv_vol;
 	}
@@ -687,6 +692,7 @@ double topcharge(Gauge_Conf const *const GC,
 	{
 	double res = 0.0;
 	int const dev = gc_on_device(GC);
+	long const n_sites = flow_order_sites(param); // flow order (link_layout.h): neighbours reused from the cache
 
 	#ifdef OPENACC_MODE
 	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
@@ -694,7 +700,11 @@ double topcharge(Gauge_Conf const *const GC,
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : res)
 	#endif
-	for(long r = 0; r < (param->d_volume); r++) res += loc_topcharge(GC, geo, param, r);
+	for(long s = 0; s < n_sites; s++)
+		{
+		long const r = flow_order_site(s, param);
+		if(r >= 0) res += loc_topcharge(GC, geo, param, r);
+		}
 	wait_device_queue(dev);
 
 	return res;

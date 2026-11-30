@@ -20,6 +20,7 @@
 // - every element of every link and of Z has its own slot in the storage, inside the allocated size, and the slots
 //   not used are exactly the padding slots;
 // - link_slot_to_si is the inverse of link_slot;
+// - the thread order of the flow and clover kernels (flow_order_*) visits every site and link exactly once;
 // - load_link / store_link / copy_link move the right elements;
 // - the operations with links of a lattice as operands (suffixes l/f) give bitwise the result of the operation on
 //   local matrices.
@@ -117,6 +118,55 @@ static void test_offsets(GParam const *const param)
 	check(ok, "slot <-> site, padding count, odd sites at a block start");
 
 	free(used);
+	}
+
+
+// flow order of the flow and clover kernels (flow_order_* of link_layout.h): every site (link) exactly once, tiles of
+// the second half at the same position as those of the first one, directions inside the tile
+static void test_flow_order(GParam const *const param)
+	{
+	long const n_sites = flow_order_sites(param);
+	char *seen = (char *) calloc((size_t) (STDIM * param->d_volume), 1);
+	REQUIRE(seen != NULL, "allocation failed");
+
+	int ok = (n_sites % (2 * FLOW_TILE) == 0 && n_sites >= param->d_volume);
+	long n_empty = 0;
+	for(long s = 0; s < n_sites; s++)
+		{
+		long const r = flow_order_site(s, param);
+		if(r < 0)
+			{
+			n_empty++;
+			continue;
+			}
+		if(r >= param->d_volume || seen[r]) ok = 0;
+		else seen[r] = 1;
+		// tile 2g + 1 holds the sites of the second half at the position of tile 2g
+		long const t = s / FLOW_TILE, k = s % FLOW_TILE;
+		long const expect = (t % 2 == 0) ? (t / 2) * FLOW_TILE + k : param->d_link_even + (t / 2) * FLOW_TILE + k;
+		if(r != expect) ok = 0;
+		}
+	if(n_empty != n_sites - param->d_volume) ok = 0;
+	check(ok, "flow order of the sites: every site once, paired tiles");
+
+	memset(seen, 0, (size_t) (STDIM * param->d_volume));
+	ok = 1;
+	for(long s = 0; s < STDIM * n_sites; s++)
+		{
+		long const r = flow_order_link_site(s, param);
+		int const d = flow_order_link_dir(s);
+		if(r < 0) continue;
+		if(r >= param->d_volume || d < 0 || d >= STDIM || seen[r * STDIM + d]) ok = 0;
+		else seen[r * STDIM + d] = 1;
+		// same site sequence as the site loop inside every direction of a tile
+		long const tile = s / (STDIM * FLOW_TILE), k = s % FLOW_TILE;
+		if(r != flow_order_site(tile * FLOW_TILE + k, param) || d != (int) ((s / FLOW_TILE) % STDIM)) ok = 0;
+		}
+	for(long t = 0; t < STDIM * param->d_volume; t++)
+		if(!seen[t]) ok = 0;
+	check(ok, "flow order of the links: every link once, directions in the tile");
+
+	free(seen);
 	}
 
 
@@ -316,6 +366,7 @@ int main(void)
 		printf(": volume %ld, even sites %ld, padding %ld, slots %ld\n", param.d_volume, param.d_link_even, param.d_link_pad,
 		       param.d_link_slots);
 		test_offsets(&param);
+		test_flow_order(&param);
 		test_operations(&param);
 		}
 

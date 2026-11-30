@@ -74,6 +74,64 @@ static inline long z_offset(long const si, int const k, GParam const *const para
 // boundary factor k of site si of Z (an lvalue)
 #define ZF(Z, si, k, param) ((Z)[z_offset((si), (k), (param))])
 
+// Thread order of the gradient-flow stages and of the clover measurements (docs/flow_thread_order.md, order v2:32):
+// the sites are taken in tiles of FLOW_TILE consecutive sites; tile 2g holds the sites g * FLOW_TILE + k of the first
+// half (si < d_link_even, the even sites) and tile 2g + 1 the sites d_link_even + g * FLOW_TILE + k of the second half
+// (the odd sites at the same lexicographic position, whose links are the neighbours of the first tile), k = 0 ...
+// FLOW_TILE - 1. In a loop over the links the STDIM directions of a tile are visited one after the other, inside the
+// tile: iteration s -> tile s / (STDIM * FLOW_TILE), direction (s / FLOW_TILE) % STDIM, k = s % FLOW_TILE. Iterations
+// past the end of a half are empty (site -1). The links of a tile and their neighbours are reused from L2 instead of
+// being read once per direction and once per parity: on the A100 the flow stage kernels move 72 % fewer DRAM bytes in
+// SU(3) and 24 % in SU(5) (measurements in docs/flow_thread_order.md). The arithmetic per link does not depend on the order (the flow
+// results are bitwise identical to the plain order dir * V + si); sums over the sites change only by rounding.
+#ifndef FLOW_TILE
+#define FLOW_TILE 32
+#endif
+#if FLOW_TILE < 1 || (FLOW_TILE & (FLOW_TILE - 1)) != 0
+#error "FLOW_TILE must be a power of 2"
+#endif
+
+// iterations of a loop over the sites in the flow order (whole tile pairs; STDIM times as many for the links)
+static inline long flow_order_sites(GParam const *const param)
+	{
+	long const pairs = (param->d_link_even + FLOW_TILE - 1) / FLOW_TILE;
+	return 2 * FLOW_TILE * pairs;
+	}
+
+// site in position k of tile t, or -1
+ACC_ROUTINE_SEQ
+static inline long flow_order_tile_site(unsigned long const t, unsigned long const k, GParam const *const param)
+	{
+	long const idx = (long) ((t >> 1) * FLOW_TILE + k);
+	if((t & 1UL) == 0) return (idx < param->d_link_even) ? idx : -1;
+	long const si = param->d_link_even + idx;
+	return (si < param->d_volume) ? si : -1;
+	}
+
+// site of iteration s of a loop over the sites, or -1
+ACC_ROUTINE_SEQ
+static inline long flow_order_site(long const s, GParam const *const param)
+	{
+	unsigned long const u = (unsigned long) s;
+	return flow_order_tile_site(u / FLOW_TILE, u % FLOW_TILE, param);
+	}
+
+// site of iteration s of a loop over the links, or -1
+ACC_ROUTINE_SEQ
+static inline long flow_order_link_site(long const s, GParam const *const param)
+	{
+	unsigned long const u = (unsigned long) s;
+	return flow_order_tile_site(u / FLOW_TILE / STDIM, u % FLOW_TILE, param);
+	}
+
+// direction of iteration s of a loop over the links
+ACC_ROUTINE_SEQ
+static inline int flow_order_link_dir(long const s)
+	{
+	return (int) (((unsigned long) s / FLOW_TILE) % STDIM);
+	}
+
+
 // number of elements of a lattice and of Z
 static inline long lattice_elems(GParam const *const param)
 	{

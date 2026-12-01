@@ -81,6 +81,7 @@ void real_main(char const *in_file)
 		// update configuration
 		start_timer(&(timers.update_timer));
 		update(&GC, &geo, &param, &acc_counters);
+		wait_all_devices(); // the update kernels are asynchronous: the timer must include them
 		stop_timer(&(timers.update_timer));
 
 		// print mean multicanonic acceptance

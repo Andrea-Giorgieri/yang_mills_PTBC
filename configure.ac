@@ -170,6 +170,12 @@ fi
 AC_SUBST(OPENACC_CFLAGS)
 
 if test x${use_openmp} = xyes; then
+  # Intel oneAPI icx: -qopenmp (Intel OpenMP runtime, as icc). AC_OPENMP would pick -fopenmp, which icx accepts with
+  # the warning -Wrecommended-option, an error under the -Werror of Makefile.am. A value given on the command line
+  # (ac_cv_prog_c_openmp=...) is kept.
+  case `${CC} --version 2>/dev/null | head -1` in
+    *oneAPI*) : ${ac_cv_prog_c_openmp=-qopenmp} ;;
+  esac
   #check for openmp options
   AC_OPENMP
 

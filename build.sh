@@ -22,7 +22,7 @@ ENABLE_OPENMP=0        # CPU multithreading with OpenMP
 ENABLE_OPENACC=1       # GPU offloading with OpenACC (incompatible with OpenMP)
 ENABLE_DEBUG=0         # Perform extra sanity checks and debugging tests
 
-# Available configurations: gcc, nvhpc, leonardo, leonardo_gpu, galileo100, marconi
+# Available configurations: gcc, nvhpc, leonardo, leonardo_icx_precise, leonardo_icc, leonardo_gpu, galileo100, marconi
 COMPILE_CONFIG=leonardo_gpu
 COMPILE_TARGETS=(all)
 
@@ -64,6 +64,24 @@ case "${COMPILE_CONFIG}" in
         ;;
 
     leonardo)
+        # icx (oneAPI 2024.1) with its default (fast) floating-point model, for the DCGP nodes (Xeon Platinum 8480+,
+        # Sapphire Rapids): as fast as icc (within 3 % per step). Ice Lake instruction set: the login nodes (Xeon 8358,
+        # Ice Lake) must run the test programs of configure, which -xSAPPHIRERAPIDS would stop with its processor check
+        module load intel-oneapi-compilers/2024.1.0
+        CC=icx
+        CFLAGS='-O3 -march=icelake-server -mtune=sapphirerapids -flto'
+        ;;
+
+    leonardo_icx_precise)
+        # as leonardo with -fp-model=precise: passes the bitwise tests of debug_sun and debug_link_layout (a fast model
+        # reassociates and contracts differently in two inlined copies of the same code), about 1.4x slower per step
+        module load intel-oneapi-compilers/2024.1.0
+        CC=icx
+        CFLAGS='-O3 -march=icelake-server -mtune=sapphirerapids -flto -fp-model=precise'
+        ;;
+
+    leonardo_icc)
+        # classic icc 2021.10 (deprecated by Intel), the Leonardo CPU preset until 2026-11
         module load intel-oneapi-compilers/2023.2.1
         CC=icc
         CFLAGS='-O3 -axCORE-AVX512 -mtune=icelake -ip -ipo'
@@ -83,7 +101,7 @@ case "${COMPILE_CONFIG}" in
 
     *)
         echo "Error: unknown compiler configuration '${COMPILE_CONFIG}'." >&2
-        echo "Available configurations: gcc, nvhpc, leonardo, leonardo_gpu, galileo100, marconi" >&2
+        echo "Available configurations: gcc, nvhpc, leonardo, leonardo_icx_precise, leonardo_icc, leonardo_gpu, galileo100, marconi" >&2
         exit 1
         ;;
 

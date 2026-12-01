@@ -2213,19 +2213,16 @@ void optimize_multilevel_polycorr(Gauge_Conf *const GC,
 		}
 
 	// averages
-	double complex poly_corr = 0.0 + I * 0.0;
 	double poly_corr_abs = 0.0;
 	for(long r = 0; r < param->d_space_vol[0]; r++)
 		{
 		poly_array[r] = retr_TensProd(&(GC->ml_polycorr[0][0][r])) + I * imtr_TensProd(&(GC->ml_polycorr[0][0][r]));
 
-		poly_corr += poly_array[r];
 		poly_corr_abs += cabs(poly_array[r]);
 		}
-	poly_corr *= param->d_inv_space_vol[0];
 	poly_corr_abs *= param->d_inv_space_vol[0];
 
-	// fluctuations
+	// fluctuations (they need the mean poly_corr = sum of poly_array[r] times d_inv_space_vol[0])
 	// double poly_corr_fluct = 0.0;
 	// for(long r = 0; r < param->d_space_vol[0]; r++)
 	// 	{

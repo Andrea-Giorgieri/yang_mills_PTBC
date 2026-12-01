@@ -50,6 +50,9 @@ int gc_on_device(Gauge_Conf const *GC);
 // if dev (result of gc_on_device), wait for the queue QUEUE_DEVICE of the current device (results of reductions)
 void wait_device_queue(int dev);
 
+// wait for the queue QUEUE_DEVICE of every device in use (e.g. before stopping a timer); nothing without OpenACC
+void wait_all_devices(void);
+
 // 1: the compute regions of the functions using gc_on_device run on the host (data of the host), 0: default;
 // returns the previous value
 int force_host_compute(int on);

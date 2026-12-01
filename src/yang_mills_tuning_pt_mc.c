@@ -103,6 +103,7 @@ void real_main(char const *in_file)
 		// perform a single step of parallel tempering wth hierarchical update and print state of replica swaps
 		start_timer(&(timers.update_timer));
 		parallel_tempering_with_hierarchical_update(GC, &geo, &param, &rect_aux, &acc_counters);
+		wait_all_devices(); // the last kernels of the step (translation) are asynchronous: the timer must include them
 		stop_timer(&(timers.update_timer));
 		print_conf_labels(GC, &param, &acc_counters);
 

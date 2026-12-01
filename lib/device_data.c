@@ -565,6 +565,18 @@ void wait_device_queue(int const dev)
 	}
 
 
+void wait_all_devices(void)
+	{
+	#ifdef OPENACC_MODE
+	FOR_EACH_DEVICE(d)
+		{
+		select_device(d);
+		acc_wait(QUEUE_DEVICE);
+		}
+	#endif
+	}
+
+
 int force_host_compute(int const on)
 	{
 	int const previous = s_force_host;

@@ -148,7 +148,7 @@ int assign_devices(Device_Utils *const dev, int const n_replica, int const n_ava
 void init_device_utils(GParam const *const param, int const n_conf)
 	{
 	size_t free_mem[MAX_DEVICES];
-	int n_available;
+	int n_available = 0;
 
 	int on_host = 1;
 

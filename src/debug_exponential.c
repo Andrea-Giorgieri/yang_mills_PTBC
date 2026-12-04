@@ -35,7 +35,7 @@
 #define NUM_WARMUP 20000     // exponentials of the untimed warm-up pass
 
 
-// the previous implementation of taexp: Taylor polynomial of order 5 followed by the iterative unitarization
+// method "old" of the comparison: Taylor polynomial of order 5 followed by the iterative unitarization
 static inline void exp_taylor5_unitarize(SuN *restrict A, SuN const *const restrict X)
 	{
 	SuN uno, aux;
@@ -359,7 +359,7 @@ typedef struct Stats
 static int cmp_double(void const *a, void const *b);
 
 
-// Taylor polynomial of order 5 without unitarization (the first half of the old method, for the scan)
+// Taylor polynomial of order 5 without unitarization (the first half of exp_taylor5_unitarize, for the scan)
 static inline void exp_taylor5_raw(SuN *restrict A, SuN const *const restrict X)
 	{
 	SuN tmp;
@@ -595,21 +595,8 @@ static void run_method(Method const *const met, SuN const *const X, ldc const *c
 	st->rel_max = st->rel_mean = st->unit_max = st->unit_mean = st->det_max = st->det_mean = 0.0;
 	for(long n = 0; n < num; n++)
 		{
-		long double diff = 0.0L, ref = 0.0L;
-		for(int i = 0; i < NN; i++)
-			{
-			ldc const d = (ldc) E[n].comp[i] - E_ref[n * NN + i];
-			diff += creall(d) * creall(d) + cimagl(d) * cimagl(d);
-			ref += creall(E_ref[n * NN + i]) * creall(E_ref[n * NN + i]) + cimagl(E_ref[n * NN + i]) * cimagl(E_ref[n * NN + i]);
-			}
-		double const rel = (double) sqrtl(diff / ref);
-
-		SuN P, Ec;
-		equal_SuN(&Ec, &E[n]); // the operands of times_dag2_SuN must be distinct
-		times_dag2_SuN(&P, &E[n], &Ec);
-		for(int i = 0; i < NCOLOR; i++) P.comp[m(i, i)] -= 1.0;
-		double const unit = norm_SuN(&P);
-		double const det = cabs(det_SuN(&E[n]) - 1.0);
+		double rel, unit, det;
+		accuracy(&E[n], &E_ref[n * NN], &rel, &unit, &det);
 
 		if(rel > st->rel_max) st->rel_max = rel;
 		if(unit > st->unit_max) st->unit_max = unit;

@@ -297,7 +297,7 @@ void set_defaults(GParam *const param)
 	// gradient flow
 	param->d_ngfsteps = 0;
 	param->d_gf_meas_each = 1;
-	param->d_gfstep = 1;
+	param->d_gfstep = 0.1;
 
 	// adaptive gradient flow
 	param->d_agf_length = 0;
@@ -913,7 +913,7 @@ void init_derived_constants(GParam *const param)
 		param->d_obc_default_pos = param->d_size[param->d_obc_dir] - 1;
 
 	// number of slices for theta-term profile
-	if (param->d_theta_profile_dir == -1)
+	if(param->d_theta_profile_dir == -1)
 		param->d_theta_profile_size = 0;
 	else
 		param->d_theta_profile_size = param->d_size[param->d_theta_profile_dir];

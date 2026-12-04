@@ -145,7 +145,7 @@ static inline void single_overrelaxation_SuN_s(double complex *restrict link, lo
 		{
 		for(int j = i + 1; j < NCOLOR; j++)
 			{
-			// subgroup (i, j) of staple*link, only its four elements are computed
+			// subgroup (i, j) of staple*link: only its four elements are computed
 			ennetodue_times_s(staple->comp, 1, link, slink, i, j, &xi, &u);
 
 			if(xi > MIN_VALUE)

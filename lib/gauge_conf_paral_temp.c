@@ -60,15 +60,21 @@ void swap_plaquette_sums(Gauge_Conf const *const GC, Geometry const *const geo, 
 	}
 
 
-// sites of the swap rectangle summed by one gang in swap_plaquette_sums_replica
-#define SWAP_SUM_CHUNK 1024
+// sites of the swap rectangle summed by one gang in swap_plaquette_sums_replica (can be set at compile time with
+// -DSWAP_SUM_CHUNK=n, n >= 1); the value fixes the order of the sums, so changing it changes P1, P2 by rounding.
+// 128 = ACC_VL_MEAS: one site per vector lane. The swap rectangles are small (a few hundred to a few thousand sites),
+// so the kernel has few gangs and its time is set by the sites each lane sums in sequence: on the A100 128 was the
+// fastest of 1024, 256, 128 in all the production-like cases measured (docs/swap_translation_gpu.md, section 5.1)
+#ifndef SWAP_SUM_CHUNK
+#define SWAP_SUM_CHUNK 128
+#endif
 
 // sums P1[g], P2[g] of swap_plaquette_sums for all the configurations GC[g], 0 <= g < N_replica_pt.
 // On the devices a single reduction per configuration would cost a launch and a wait each (the host thread drives all
 // the devices in turn): instead every device runs one kernel over all its slots, in which each gang sums a chunk of
 // SWAP_SUM_CHUNK sites of one slot into acc_counters->swap_partial, copied back in the same queue; the kernels and the
 // copies of all the devices are queued before waiting once per device, then the chunks are added on the host in a
-// fixed order (same result in every run, equal to the single reduction up to rounding).
+// fixed order.
 // On the host (no device data): swap_plaquette_sums for every configuration.
 static void swap_plaquette_sums_replica(Gauge_Conf const *const GC, Geometry const *const geo, GParam const *const param,
                                         Rectangle const *const swap_rectangle, Acc_Utils *const acc_counters,
@@ -135,7 +141,7 @@ static void swap_plaquette_sums_replica(Gauge_Conf const *const GC, Geometry con
 		FOR_EACH_DEVICE(d)
 			{
 			select_device(d);
-			wait_device_queue(1);
+			wait_device_queue(QUEUE_DEVICE);
 			}
 
 		for(int g = 0; g < Nr; g++)
@@ -229,7 +235,7 @@ void swap(Gauge_Conf *const GC, Geometry const *const geo, GParam const *const p
 
 	if(num_swaps > 0)
 		{
-		// sums of the swap action differences, one pair per configuration (slot), on the device of the slot
+		// plaquette sums P1, P2 entering the swap action differences, one pair per configuration (slot), on the device of the slot
 		double *P1, *P2;
 		allocate_array_double(&P1, param->d_N_replica_pt, __FILE__, __LINE__);
 		allocate_array_double(&P2, param->d_N_replica_pt, __FILE__, __LINE__);

@@ -347,12 +347,7 @@ static void update_gauge_conf(Gauge_Conf *GC, GParam const *const param, int con
 		}
 	#endif
 	#ifdef RNG_PHILOX_MODE
-	if((fields & GC_RNG) && GC->rng_site != NULL)
-		{
-		size_t const bytes = (size_t) param->d_volume * sizeof(rng_t);
-		if(to_device) acc_update_device(GC->rng_site, bytes);
-		else acc_update_self(GC->rng_site, bytes);
-		}
+	if((fields & GC_RNG) && GC->rng_site != NULL) update_1d(GC->rng_site, (size_t) param->d_volume * sizeof(rng_t), to_device);
 	#endif
 	}
 
@@ -370,9 +365,8 @@ static Meas_Utils *s_meas = NULL;          // meas_aux given to init_device_data
 static int s_force_host = 0;               // force_host_compute
 
 
-static void init_views(Gauge_Conf const *GC, GParam const *const param)
+static void init_views(Gauge_Conf const *GC)
 	{
-	(void) param;
 	s_gc_base = GC;
 	s_n_slots = device_num_slots();
 	for(int k = 0; k < NUM_VIEWS; k++)
@@ -532,12 +526,13 @@ void init_device_data(Gauge_Conf *GC, Geometry *geo, GParam *param, Rect_Utils *
 	acc_wait_all();
 	#else
 	(void) geo;
+	(void) param;
 	(void) rect_aux;
 	(void) n_meas;
 	#endif
 
 	s_meas = meas_aux;
-	init_views(GC, param);
+	init_views(GC);
 	}
 
 
@@ -666,13 +661,6 @@ void copy_gauge_conf_replica_to_host(Gauge_Conf *GC, GParam const *param, int co
 	{
 	for(int g = 0; g < param->d_N_replica_pt; g++)
 		copy_gauge_conf_to_host(&(GC[g]), param, fields);
-	}
-
-
-void copy_gauge_conf_replica_to_device(Gauge_Conf *GC, GParam const *param, int const fields)
-	{
-	for(int g = 0; g < param->d_N_replica_pt; g++)
-		copy_gauge_conf_to_device(&(GC[g]), param, fields);
 	}
 
 

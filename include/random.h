@@ -9,7 +9,7 @@
 // Random number generators: the state of the generator (rng_t) is passed explicitly to every function
 // that needs random numbers.
 //
-// default (dSFMT): one dSFMT generator per OpenMP thread, as in the original code
+// default (dSFMT): one dSFMT generator per OpenMP thread
 //   rng_thread() = generator of the calling thread; rng_host() = rng_thread()
 //
 // RNG_PHILOX_MODE (always with OpenACC, optional on CPU): counter-based Philox4x32-10 generator

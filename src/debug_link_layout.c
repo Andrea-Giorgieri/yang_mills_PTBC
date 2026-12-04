@@ -58,7 +58,6 @@ static void set_sizes(GParam *param, int const *const sizes)
 
 static void test_offsets(GParam const *const param)
 	{
-	char what[STD_STRING_LENGTH];
 	long const n_lat = lattice_elems(param);
 	long const n_Z = Z_elems(param);
 	char *used = (char *) calloc((size_t) (n_lat > n_Z ? n_lat : n_Z), 1);
@@ -82,8 +81,7 @@ static void test_offsets(GParam const *const param)
 		int const padding = (link_slot_to_si(slot, param) < 0);
 		if(used[t] == padding) ok = 0;
 		}
-	sprintf(what, "link offsets: one slot per element, padding unused");
-	check(ok, what);
+	check(ok, "link offsets: one slot per element, padding unused");
 
 	// Z
 	memset(used, 0, (size_t) n_Z);

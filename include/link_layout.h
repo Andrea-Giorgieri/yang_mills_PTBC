@@ -81,9 +81,9 @@ static inline long z_offset(long const si, int const k, GParam const *const para
 // FLOW_TILE - 1. In a loop over the links the STDIM directions of a tile are visited one after the other, inside the
 // tile: iteration s -> tile s / (STDIM * FLOW_TILE), direction (s / FLOW_TILE) % STDIM, k = s % FLOW_TILE. Iterations
 // past the end of a half are empty (site -1). The links of a tile and their neighbours are reused from L2 instead of
-// being read once per direction and once per parity: on the A100 the flow stage kernels move 72 % fewer DRAM bytes in
-// SU(3) and 24 % in SU(5) (measurements in docs/flow_thread_order.md). The arithmetic per link does not depend on the order (the flow
-// results are bitwise identical to the plain order dir * V + si); sums over the sites change only by rounding.
+// being read once per direction and once per parity, which reduces the DRAM traffic of the flow stage kernels
+// (measurements in docs/flow_thread_order.md). The arithmetic per link does not depend on the order (the flow results
+// are bitwise identical to the plain order dir * V + si); sums over the sites change only by rounding.
 #ifndef FLOW_TILE
 #define FLOW_TILE 32
 #endif

@@ -1150,7 +1150,7 @@ static inline void plus_equal_times_complex_SuN(SuN *restrict A, SuN const *cons
 // 4 xi^2 = redet2[s-s^(dag)+1*tr(s^(dag))]
 // u = [s-s^(dag)+1*tr(s^(dag))]/2/xi
 // (see Kennedy, Pendleton Phys. Lett. B 156, 393 (1985))
-// (the same from the four elements in_ii, in_ij, in_ji, in_jj of "in", used by ennetodue and ennetodue_times)
+// (the same from the four elements in_ii, in_ij, in_ji, in_jj of "in", used by ennetodue and ennetodue_times_s)
 ACC_ROUTINE_SEQ
 static inline void ennetodue_elements(double complex const in_ii, double complex const in_ij, double complex const in_ji,
                                       double complex const in_jj, double *xi, Su2 *u)
@@ -1208,8 +1208,7 @@ static inline void ennetodue(SuN const *const in, int const i, int const j, doub
 	}
 
 
-// element (a, b) of B*C
-// times_element_SuN with strided operands: element k of B, C at X[k * sX]
+// element (a, b) of B*C, with strided operands: element k of B, C at X[k * sX]
 ACC_ROUTINE_SEQ
 static inline double complex times_element_SuN_s(double complex const *restrict B, long const sb, double complex const *restrict C, long const sc, int const a, int const b)
 	{
@@ -1222,28 +1221,14 @@ static inline double complex times_element_SuN_s(double complex const *restrict 
 	}
 
 
-ACC_ROUTINE_SEQ
-static inline double complex times_element_SuN(SuN const *const B, SuN const *const C, int const a, int const b)
-	{
-	return times_element_SuN_s(B->comp, 1, C->comp, 1, a, b);
-	}
-
-
 // ennetodue of the product B*C without forming it: only the four elements needed by the (i, j) subgroup are computed
-// (4 N complex products instead of N^3; same values as times_equal_SuN followed by ennetodue)
-// ennetodue_times with strided operands: element k of B, C at X[k * sX]
+// (4 N complex products instead of N^3; same values as times_equal_SuN followed by ennetodue); strided operands:
+// element k of B, C at X[k * sX]
 ACC_ROUTINE_SEQ
 static inline void ennetodue_times_s(double complex const *restrict B, long const sb, double complex const *restrict C, long const sc, int const i, int const j, double *xi, Su2 *u)
 	{
 	ennetodue_elements(times_element_SuN_s(B, sb, C, sc, i, i), times_element_SuN_s(B, sb, C, sc, i, j),
 	                   times_element_SuN_s(B, sb, C, sc, j, i), times_element_SuN_s(B, sb, C, sc, j, j), xi, u);
-	}
-
-
-ACC_ROUTINE_SEQ
-static inline void ennetodue_times(SuN const *const B, SuN const *const C, int const i, int const j, double *xi, Su2 *u)
-	{
-	ennetodue_times_s(B->comp, 1, C->comp, 1, i, j, xi, u);
 	}
 
 
@@ -1467,7 +1452,7 @@ static inline void ta_part_SuN(SuN *restrict X, SuN const *const restrict A)
 
 // A = exp(X) for X traceless antihermitian (X is overwritten): Taylor polynomial of X / 2^s, squared s times, with the
 // smallest s >= 0 such that n = ||X||_F / 2^s <= theta and the smallest order m >= 1 such that n^(m+1) / (m+1)! <= tol.
-// The Frobenius norm is submultiplicative, so the truncation error of the polynomial relative to exp(X / 2^s) is below
+// The Frobenius norm is submultiplicative, so the truncation error ||polynomial - exp(X / 2^s)||_F is below
 // tol / (1 - n / (m + 2)) (all the neglected terms); the order is at most the one needed for n = theta.
 // Ref: SIAM J. Matrix Anal. Appl. 26(4), 1179-1193, 2005.
 ACC_ROUTINE_SEQ
@@ -1483,7 +1468,7 @@ static inline void exp_taylor_scaling_squaring_SuN(SuN *restrict A, SuN *restric
 		}
 	norm = sqrt(norm);
 
-	// Halve until small enough; s = number of squarings needed at the end
+	// halve until small enough; s = number of squarings needed at the end
 	int s = 0;
 	double scale = 1.0;
 	while(norm > theta)
@@ -1507,7 +1492,7 @@ static inline void exp_taylor_scaling_squaring_SuN(SuN *restrict A, SuN *restric
 		}
 
 	// Horner scheme: exp(X) ~ 1 + X(1 + X/2(1 + X/3(... (1 + X/order))))
-	// Innermost bracket first
+	// innermost bracket first
 	double inv = 1.0 / (double) order;
 	for(int i = 0; i < NCOLOR * NCOLOR; i++)
 		{
@@ -1531,7 +1516,7 @@ static inline void exp_taylor_scaling_squaring_SuN(SuN *restrict A, SuN *restric
 			}
 		}
 
-	// Undo the scaling by squaring
+	// undo the scaling by squaring
 	for(int k = 0; k < s; k++)
 		{
 		square_SuN(&tmp, A);
@@ -1543,7 +1528,8 @@ static inline void exp_taylor_scaling_squaring_SuN(SuN *restrict A, SuN *restric
 #if NCOLOR == 3
 // A = exp(X) for X traceless antihermitian 3x3 (X is overwritten), closed form from the Cayley-Hamilton theorem:
 // with Q = -iX hermitian traceless, exp(iQ) = f0 + f1 Q + f2 Q^2; c0 = det(Q) = Tr(Q^3)/3, c1 = Tr(Q^2)/2 fix f0, f1, f2
-// For c1 < EXP_CH_SMALL_C1 (||Q||_F < 1.5e-3) the coefficients come from the Taylor series, reduced with Q^3 = c1 Q + c0.
+// For c1 < EXP_CH_SMALL_C1 (||Q||_F = sqrt(2 c1) < 1.42e-3) the coefficients come from the Taylor series, reduced
+// with Q^3 = c1 Q + c0.
 // Ref: Phys. Rev. D 69, 054501 (2004), hep-lat/0311018, eqs. 23-34.
 #define EXP_CH_SMALL_C1 1.0e-6
 #define EXP_CH_SMALL_TERMS 7

@@ -81,11 +81,6 @@ void allocate_array_double_complex(double complex **const array, long size, char
 	aligned_alloc_or_exit((void **) array, (size_t) DOUBLE_ALIGN, size, sizeof(double complex), "complex doubles", file, line);
 	}
 
-void allocate_array_double_complex_pointer(double complex ***const array, long size, char const *const file, int line)
-	{
-	aligned_alloc_or_exit((void **) array, (size_t) DOUBLE_ALIGN, size, sizeof(double complex *), "ptrs to complex double", file, line);
-	}
-
 void allocate_array_GAUGE_GROUP(GAUGE_GROUP **const array, long size, char const *const file, int line)
 	{
 	aligned_alloc_or_exit((void **) array, (size_t) DOUBLE_ALIGN, size, sizeof(GAUGE_GROUP), "GAUGE_GROUPs", file, line);
@@ -170,29 +165,11 @@ void allocate_Z(double complex **const Z, GParam const *const param, char const 
 // and is released by the corresponding free_array_*_2d (free_array_*_3d)
 
 // [n1][n2]: array[i] = block + i * n2
-void allocate_array_GAUGE_GROUP_2d(GAUGE_GROUP ***const array, long n1, long n2, char const *const file, int line)
-	{
-	GAUGE_GROUP *block;
-	allocate_array_GAUGE_GROUP(&block, n1 * n2, file, line);
-	allocate_array_GAUGE_GROUP_pointer(array, n1, file, line);
-	for(long i = 0; i < n1; i++)
-		(*array)[i] = block + i * n2;
-	}
-
 void allocate_array_double_2d(double ***const array, long n1, long n2, char const *const file, int line)
 	{
 	double *block;
 	allocate_array_double(&block, n1 * n2, file, line);
 	allocate_array_double_pointer(array, n1, file, line);
-	for(long i = 0; i < n1; i++)
-		(*array)[i] = block + i * n2;
-	}
-
-void allocate_array_double_complex_2d(double complex ***const array, long n1, long n2, char const *const file, int line)
-	{
-	double complex *block;
-	allocate_array_double_complex(&block, n1 * n2, file, line);
-	allocate_array_double_complex_pointer(array, n1, file, line);
 	for(long i = 0; i < n1; i++)
 		(*array)[i] = block + i * n2;
 	}
@@ -232,19 +209,7 @@ void allocate_array_GAUGE_GROUP_3d(GAUGE_GROUP ****const array, long n1, long n2
 	}
 
 
-void free_array_GAUGE_GROUP_2d(GAUGE_GROUP **array)
-	{
-	free(array[0]);
-	free(array);
-	}
-
 void free_array_double_2d(double **array)
-	{
-	free(array[0]);
-	free(array);
-	}
-
-void free_array_double_complex_2d(double complex **array)
 	{
 	free(array[0]);
 	free(array);

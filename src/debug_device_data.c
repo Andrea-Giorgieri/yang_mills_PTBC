@@ -85,7 +85,7 @@ static double lattice_sum_device(Gauge_Conf *gc, int const which, GParam const *
 // 1 if the two lattices have the same link elements, compared double by double (NaN counts as different); otherwise
 // prints the number of different links and the first one (raw doubles of a and b, NaN flags).
 // Not with equal/minus_equal/norm on a temporary: in SU(2) nvc (25.11, 26.1, -O3 -acc) miscompiles that loop
-// once inlined in test_gauge_conf_data (the temporary is not recomputed per link, see PORTING_GPU.md)
+// once inlined in test_gauge_conf_data (the temporary is not recomputed per link)
 static int same_lattice(GAUGE_ELEM const *a, GAUGE_ELEM const *b, GParam const *const param)
 	{
 	int const nd = (int) (sizeof(GAUGE_ELEM) / sizeof(double)); // doubles per element

@@ -812,9 +812,11 @@ int multicanonic_metropolis_step_rectangle(Gauge_Conf *const GC, Geometry const 
 
 /*********************************************************************************************************************/
 /* Metropolis tests of the replicas (update_with_defect, update_rectangle_with_defect): the charges are computed on
-   the device holding each configuration (on the host without OPENACC_MODE), the tests use rng_host in slot order.
-   Cooling and charge with cooling() and topcharge() on the views of the configurations; the loop of
-   delta_topcharge_rectangle_device is the same as multicanonic_delta_topcharge_rectangle. */
+   the device holding each configuration (on the host without OPENACC_MODE), the tests run on the host in slot order
+   with rng_host, so that they draw the same random numbers as multicanonic_metropolis_step_all_links and
+   multicanonic_metropolis_step_rectangle called for g = 0, 1, ... Cooling and charge use cooling() and topcharge() on
+   the views of the configurations; the loop of delta_topcharge_rectangle_device is the same as
+   multicanonic_delta_topcharge_rectangle. */
 /*********************************************************************************************************************/
 
 // lattice_cold of GC = lattice of GC cooled with topo_coolsteps steps LEX_DIR_LEXEO_SITE (on the device holding GC if
@@ -1199,7 +1201,7 @@ void multicanonic_parallel_tempering_with_hierarchical_update(Gauge_Conf *const 
 	if(param->d_N_replica_pt > 1)
 		{
 		swap(GC, geo, param, swap_rectangle, acc_counters); // swap all replicas
-		conf_translation(&(GC[acc_counters->replica_to_gc[0]]), geo, param);             // translation of periodic replica (GC[0])
+		conf_translation(&(GC[acc_counters->replica_to_gc[0]]), geo, param); // translation of the periodic replica (replica index 0)
 		if(param->d_N_hierarc_levels > 0)
 			multicanonic_hierarchical_update_rectangle_with_defect(GC, geo, param, start_hierarc, most_update, clover_rectangle,
 			                                                       swap_rectangle, acc_counters); // hierarchic update
@@ -1232,7 +1234,7 @@ void multicanonic_agf_parallel_tempering_with_hierarchical_update(Gauge_Conf *co
 	if(param->d_N_replica_pt > 1)
 		{
 		swap(GC, geo, param, swap_rectangle, acc_counters); // swap all replicas
-		conf_translation(&(GC[acc_counters->replica_to_gc[0]]), geo, param);             // translation of periodic replica (GC[0])
+		conf_translation(&(GC[acc_counters->replica_to_gc[0]]), geo, param); // translation of the periodic replica (replica index 0)
 		if(param->d_N_hierarc_levels > 0)
 			multicanonic_agf_hierarchical_update_rectangle_with_defect(GC, geo, param, start_hierarc, most_update, clover_rectangle,
 			                                                           swap_rectangle, acc_counters); // hierarchic update

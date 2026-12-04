@@ -55,7 +55,7 @@ const int g_indep_perm_dir[4][3] = {
 void init_geometry(Geometry *geo, GParam const *const param)
 	{
 	// allocate memory
-	// allocate memory (contiguous blocks, see memalign.h)
+	// (contiguous blocks, see memalign.h)
 	allocate_array_long(&(geo->d_sip_to_si), param->d_volume, __FILE__, __LINE__);
 	allocate_array_long_2d(&(geo->d_nnp), param->d_volume, STDIM, __FILE__, __LINE__);
 	allocate_array_long_2d(&(geo->d_nnm), param->d_volume, STDIM, __FILE__, __LINE__);

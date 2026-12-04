@@ -86,24 +86,6 @@ void equal_lattice(GAUGE_ELEM *const lattice1,
 	}
 
 
-// lattice1 = lattice2 = lattice3 (all the elements of the storage, padding included)
-void equal_equal_lattice(GAUGE_ELEM *const lattice1,
-                         GAUGE_ELEM *const lattice2,
-                         GAUGE_ELEM const *const lattice3,
-                         GParam const *const param)
-	{
-	long const n = lattice_elems(param);
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS)
-	#endif
-	for(long t = 0; t < n; t++)
-		{
-		lattice1[t] = lattice3[t];
-		lattice2[t] = lattice3[t];
-		}
-	}
-
-
 double lattice_total_dist(GAUGE_ELEM const *const lattice1,
                           GAUGE_ELEM const *const lattice2,
                           GParam const *const param)

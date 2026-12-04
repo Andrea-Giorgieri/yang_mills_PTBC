@@ -14,8 +14,8 @@
 #include "../include/sun_upd.h"
 
 
-// reference for LU_SuN: the textbook version (Numerical Recipes in C, pag 46) with the rows exchanged through the
-// run-time index imax, as in the code before the version of sun.h that keeps every index a compile-time constant
+// reference for LU_SuN: the textbook version (Numerical Recipes in C, pag 46), with the rows exchanged through the
+// run-time index imax (LU_SuN keeps every array index a compile-time constant and exchanges the rows with selects)
 static void LU_SuN_textbook(SuN const *const restrict A, SuN *restrict res, int *restrict sign)
 	{
 	int i, j, k;

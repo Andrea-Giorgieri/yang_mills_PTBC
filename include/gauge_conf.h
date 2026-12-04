@@ -75,7 +75,7 @@ void unitarize_project_f(GAUGE_ELEM *A);
 
 
 // generator to be used for the update of the links of site r of configuration GCp:
-// Philox: the stream of the site; dSFMT: the generator of the calling thread (as in the original code)
+// Philox: the stream of the site; dSFMT: the generator of the calling thread
 #ifdef RNG_PHILOX_MODE
 #define RNG_SITE(GCp, r) (&((GCp)->rng_site[(r)]))
 #else
@@ -206,11 +206,6 @@ void allocate_clover_array(Gauge_Conf *GC,
 void equal_lattice(GAUGE_ELEM *const lattice1,
                    GAUGE_ELEM const *const lattice2,
                    GParam const *const param);
-
-void equal_equal_lattice(GAUGE_ELEM *const lattice1,
-                         GAUGE_ELEM *const lattice2,
-                         GAUGE_ELEM const *const lattice3,
-                         GParam const *const param);
 
 double lattice_total_dist(GAUGE_ELEM const *const lattice1,
                           GAUGE_ELEM const *const lattice2,

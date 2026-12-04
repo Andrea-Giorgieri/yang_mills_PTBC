@@ -16,7 +16,8 @@
 // table: host pointers would overwrite the device ones. Only blocks and scalar members are updated, with the
 // functions below.
 //
-// Without OPENACC_MODE all the functions do nothing (swap_lattice_cold only swaps on the host where the views live).
+// Without OPENACC_MODE the copy functions do nothing; the views, swap_lattice_cold and alloc_double_on_devices act on
+// the host only.
 
 // fields of a configuration to be copied between host and device (bit mask)
 enum
@@ -30,14 +31,9 @@ enum
 	GC_ALL_BUT_RNG = GC_LATTICE | GC_COPY | GC_Z | GC_COLD // the generators are updated only on the device (heatbath)
 	};
 
-// asynchronous queues: QUEUE_DEVICE for the kernels over all the slots of a device, queue_slot(g) for the kernels of a
-// single slot g (reductions); the copy functions wait for all the queues of the device before copying
+// asynchronous queue of the compute regions on a device; the copy functions wait for all the queues of the device
+// before copying
 #define QUEUE_DEVICE 1
-
-static inline int queue_slot(long const g)
-	{
-	return 2 + (int) g;
-	}
 
 // make d (index in g_dev) the current device
 void select_device(int d);
@@ -79,7 +75,6 @@ void copy_gauge_conf_to_device(Gauge_Conf *GC, GParam const *param, int fields);
 
 // the same for all the configurations GC[0 : N_replica_pt]
 void copy_gauge_conf_replica_to_host(Gauge_Conf *GC, GParam const *param, int fields);
-void copy_gauge_conf_replica_to_device(Gauge_Conf *GC, GParam const *param, int fields);
 
 // copy replica_index of all the configurations to their devices (after the swaps), in the queue QUEUE_DEVICE without
 // waiting: the kernels that follow in the queue read the new value

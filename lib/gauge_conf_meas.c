@@ -336,8 +336,9 @@ static inline double topcharge_norm(Gauge_Conf const *const GC, GParam const *co
 
 // compute the clover discretization of
 // sum_{\mu\nu} Tr(F_{\mu\nu}F_{\mu\nu})/2
-// (planes in the order 01, 02, ...: the directions are compile-time constants once the loops are unrolled, fewer
-// registers than the pair order of loc_clover_energy_charge, whose per-site energy differs from this one by rounding)
+// (planes in the order 01, 02, ...: once the loops are unrolled the directions are compile-time constants, which needs
+// fewer registers than the pair order of loc_clover_energy_charge, whose per-site energy differs from this one by
+// rounding)
 ACC_ROUTINE_SEQ
 double loc_clover_energy(Gauge_Conf const *const GC,
                          Geometry const *const geo,
@@ -1552,7 +1553,7 @@ void perform_measures_localobs_hot(Gauge_Conf *const GC, Geometry const *const g
 	double polyre[STDIM] = {0}, polyim[STDIM] = {0}, charge_prime[STDIM] = {0}, polyre_pwrs[MAX_POLY_PWR] = {0}, polyim_pwrs[MAX_POLY_PWR] = {0};
 	double action1 = 0.0, action2 = 0.0, action3 = 0.0, potential = 0.0;
 
-	// perform meas
+	// perform meas (clover energy and charge together if both are measured: the clovers are computed once)
 	if(param->d_plaquette_meas == 1) plaquette(GC, geo, param, &plaqs, &plaqt);
 	if(param->d_clover_energy_meas == 1 && param->d_charge_meas == 1) clover_energy_and_topcharge(GC, geo, param, &clover_energy, &charge);
 	else if(param->d_clover_energy_meas == 1) clover_disc_energy(GC, geo, param, &clover_energy);
@@ -1604,6 +1605,7 @@ void perform_measures_aux(Gauge_Conf *const GC, Geometry const *const geo, GPara
 		plaquette(GC, geo, param, &plaqs, &plaqt);
 		meas_aux->meanplaq[meas_count] = ((STDIM - 2.0) * plaqs + 2.0 * plaqt) / STDIM;
 		}
+	// clover energy and charge together if both are measured: the clovers are computed once
 	if(param->d_clover_energy_meas == 1 && param->d_charge_meas == 1)
 		clover_energy_and_topcharge(GC, geo, param, &(meas_aux->clover_energy[meas_count]), &(meas_aux->charge[meas_count]));
 	else if(param->d_clover_energy_meas == 1) clover_disc_energy(GC, geo, param, &(meas_aux->clover_energy[meas_count]));

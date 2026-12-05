@@ -396,29 +396,6 @@ static inline void loc_clover_energy_charge(Gauge_Conf const *const GC,
 #endif
 
 
-// compute and write to binary file the clover energy density
-void energy_density(Gauge_Conf const *const GC,
-                    Geometry const *const geo,
-                    GParam const *const param,
-                    Meas_Utils *const meas_aux,
-                    int const meas_count)
-	{
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS)
-	#endif
-	for(long r = 0; r < param->d_volume; r++)
-		{
-		meas_aux->scalar_density[r] = loc_clover_energy(GC, geo, param, r);;
-		//TODO: try parallel writing with pwrite() if available
-		}
-
-	FILE *fp = meas_aux->energydensityfilep;
-	fwrite(&(GC->update_index), sizeof(long), 1, fp);
-	fwrite(&meas_count, sizeof(int), 1, fp);
-	fwrite(meas_aux->scalar_density, sizeof(double), (size_t) param->d_volume, fp);
-	}
-
-
 // compute the average clover energy density
 void clover_disc_energy(Gauge_Conf const *const GC,
                         Geometry const *const geo,
@@ -486,48 +463,150 @@ void clover_energy_and_topcharge(Gauge_Conf const *const GC,
 	}
 
 
-// compute the clover energy density
-// for all the slices along direction mu
-void clover_energy_slices(Gauge_Conf const *const GC,
-                          Geometry const *const geo,
-                          GParam const *const param,
-                          int const mu,
-                          double *slices,
-                          int meas_count,
-                          FILE *filep)
+Meas_Utils *meas_buffers(Meas_Utils *meas_aux)
 	{
-	int const L_mu = param->d_size[mu];
-	int const offset = (int) (GC->translation[mu] % L_mu);
-	for(int i = 0; i < L_mu; i++) slices[i] = 0.0;
-
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS) reduction(+: slices[:L_mu])
-	#endif
-	for(long r = 0; r < param->d_volume; r++)
-		{
-		int const x_mu = periodic_condition(geo->d_mucomp[mu][r] - offset, L_mu);
-		slices[x_mu] += loc_clover_energy(GC, geo, param, r);
-		}
-	for(int i = 0; i < L_mu; i++) slices[i] *= param->d_inv_space_vol[mu];
-
-	fprintf(filep, "%ld %d ", GC->update_index, meas_count);
-	for(int i = 0; i < L_mu; i++) fprintf(filep, " % 18.12e", slices[i]);
-	fprintf(filep, "\n");
+	Meas_Utils *const dev_aux = device_meas_aux();
+	return (dev_aux != NULL) ? dev_aux : meas_aux;
 	}
 
 
-// compute the polyakov loop density and write to binary file
-void polyakov_density(Gauge_Conf const *const GC,
-                      Geometry const *const geo,
-                      GParam const *const param,
-                      int mu,
-                      Meas_Utils *const meas_aux,
-                      int const meas_count)
+void local_densities(Gauge_Conf const *const GC,
+                     Geometry const *const geo,
+                     GParam const *const param,
+                     double *const e_dens,
+                     double *const q_dens)
 	{
+	int const dev = gc_on_device(GC);
+	long const V = param->d_volume;
+	long const n_sites = flow_order_sites(param); // flow order (link_layout.h): neighbours reused from the cache
+	(void) dev;
+	(void) V;
+
+	#if STDIM == 4 && NCOLOR > 1
+	if(e_dens != NULL && q_dens != NULL)
+		{
+		#ifdef OPENACC_MODE
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], e_dens[0:V], q_dens[0:V]) async(QUEUE_DEVICE)
+		#endif
+		#ifdef OPENMP_MODE
+		#pragma omp parallel for num_threads(NTHREADS)
+		#endif
+		for(long s = 0; s < n_sites; s++)
+			{
+			long const r = flow_order_site(s, param);
+			if(r >= 0)
+				{
+				double e, q;
+				loc_clover_energy_charge(GC, geo, param, r, &e, &q);
+				e_dens[r] = e;
+				q_dens[r] = q;
+				}
+			}
+		return;
+		}
+	#endif
+
+	if(e_dens != NULL)
+		{
+		#ifdef OPENACC_MODE
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], e_dens[0:V]) async(QUEUE_DEVICE)
+		#endif
+		#ifdef OPENMP_MODE
+		#pragma omp parallel for num_threads(NTHREADS)
+		#endif
+		for(long s = 0; s < n_sites; s++)
+			{
+			long const r = flow_order_site(s, param);
+			if(r >= 0) e_dens[r] = loc_clover_energy(GC, geo, param, r);
+			}
+		}
+
+	if(q_dens != NULL)
+		{
+		#ifdef OPENACC_MODE
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], q_dens[0:V]) async(QUEUE_DEVICE)
+		#endif
+		#ifdef OPENMP_MODE
+		#pragma omp parallel for num_threads(NTHREADS)
+		#endif
+		for(long s = 0; s < n_sites; s++)
+			{
+			long const r = flow_order_site(s, param);
+			if(r >= 0) q_dens[r] = loc_topcharge(GC, geo, param, r);
+			}
+		}
+	}
+
+
+void density_to_host(Gauge_Conf const *const GC, double *const buf, long const n)
+	{
+	int const dev = gc_on_device(GC);
+	#ifdef OPENACC_MODE
+	#pragma acc update self(buf[0:n]) if(dev) async(QUEUE_DEVICE)
+	#else
+	(void) buf;
+	(void) n;
+	#endif
+	wait_device_queue(dev);
+	}
+
+
+// one gang per slice, the vector lanes of the gang reduce its sites (deterministic order, independent of the number
+// of threads on the host)
+void density_slices(Gauge_Conf const *const GC,
+                    Geometry const *const geo,
+                    GParam const *const param,
+                    int const mu,
+                    double const *const dens,
+                    double *const sums)
+	{
+	int const dev = gc_on_device(GC);
+	int const L_mu = param->d_size[mu];
+	long const space_vol = param->d_space_vol[mu];
+	long const V = param->d_volume;
+	(void) V;
+
+	#ifdef OPENACC_MODE
+	#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) if(dev) present(geo[0:1], dens[0:V], sums[0:L_mu]) async(QUEUE_DEVICE)
+	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long rsp = 0; rsp < param->d_space_vol[mu]; rsp++)
+	for(int x = 0; x < L_mu; x++)
+		{
+		double s = 0.0;
+		#ifdef OPENACC_MODE
+		#pragma acc loop vector reduction(+:s)
+		#endif
+		for(long rsp = 0; rsp < space_vol; rsp++)
+			s += dens[sisp_and_mu_to_si(geo, rsp, x, mu)];
+		sums[x] = s;
+		}
+
+	#ifdef OPENACC_MODE
+	#pragma acc update self(sums[0:L_mu]) if(dev) async(QUEUE_DEVICE)
+	#endif
+	wait_device_queue(dev);
+	}
+
+
+void polyakov_density(Gauge_Conf const *const GC,
+                      Geometry const *const geo,
+                      GParam const *const param,
+                      int const mu,
+                      double *const re,
+                      double *const im)
+	{
+	int const dev = gc_on_device(GC);
+	long const space_vol = param->d_space_vol[mu];
+
+	#ifdef OPENACC_MODE
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], re[0:space_vol], im[0:space_vol]) async(QUEUE_DEVICE)
+	#endif
+	#ifdef OPENMP_MODE
+	#pragma omp parallel for num_threads(NTHREADS)
+	#endif
+	for(long rsp = 0; rsp < space_vol; rsp++)
 		{
 		long r = sisp_and_mu_to_si(geo, rsp, 0, mu);
 		GAUGE_GROUP matrix;
@@ -537,17 +616,14 @@ void polyakov_density(Gauge_Conf const *const GC,
 			times_equal_lf(&matrix, LINK(GC->lattice, r, mu, param));
 			r = nnp(geo, r, mu);
 			}
-
-		meas_aux->polyre_density[rsp] = retr(&matrix);
-		meas_aux->polyim_density[rsp] = imtr(&matrix);
-		//TODO: try parallel writing with pwrite() if available
+		re[rsp] = retr(&matrix);
+		im[rsp] = imtr(&matrix);
 		}
 
-	FILE *fp = meas_aux->polyakovdensityfilep[mu];
-	fwrite(&(GC->update_index), sizeof(long), 1, fp);
-	fwrite(&meas_count, sizeof(int), 1, fp);
-	fwrite(meas_aux->polyre_density, sizeof(double), (size_t) param->d_space_vol[mu], fp);
-	fwrite(meas_aux->polyim_density, sizeof(double), (size_t) param->d_space_vol[mu], fp);
+	#ifdef OPENACC_MODE
+	#pragma acc update self(re[0:space_vol], im[0:space_vol]) if(dev) async(QUEUE_DEVICE)
+	#endif
+	wait_device_queue(dev);
 	}
 
 
@@ -609,12 +685,17 @@ void multipolyakov(Gauge_Conf const *const GC,
                    double *impoly)
 	{
 	double rep = 0.0, imp = 0.0;
+	int const dev = gc_on_device(GC);
 
+	#ifdef OPENACC_MODE
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : rep, imp) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : rep) reduction(+ : imp)
 	#endif
-	for(long r = 0; r < param->d_volume; r++)
+	for(long r0 = 0; r0 < param->d_volume; r0++)
 		{
+		long r = r0; // every winding goes back to r0
 		GAUGE_GROUP matrix;
 		one(&matrix);
 		for(int j = 0; j < param->d_multipolyakov_order; j++)
@@ -630,12 +711,15 @@ void multipolyakov(Gauge_Conf const *const GC,
 		rep += retr(&matrix);
 		imp += imtr(&matrix);
 		}
+	wait_device_queue(dev);
 
 	*repoly = rep * (param->d_inv_vol);
 	*impoly = imp * (param->d_inv_vol);
 	}
 
-// compute the mean trace of all the powers of the Polyakov loop winding along direction mu
+// compute the mean trace of all the powers of the Polyakov loop winding along direction mu: one reduction per power
+// (polyakov recomputes the loop, cheap, instead of an array reduction or a buffer); power i + 1 is the same product
+// sequence as before
 void polyakov_powers(Gauge_Conf const *const GC,
                      Geometry const *const geo,
                      GParam const *const param,
@@ -643,40 +727,8 @@ void polyakov_powers(Gauge_Conf const *const GC,
                      double *repoly_pwrs,
                      double *impoly_pwrs)
 	{
-	double rep[MAX_POLY_PWR], imp[MAX_POLY_PWR];
-
 	for(int i = 0; i < MAX_POLY_PWR; i++)
-		{
-		rep[i] = 0.0;
-		imp[i] = 0.0;
-		}
-
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : rep[:MAX_POLY_PWR]) reduction(+ : imp[:MAX_POLY_PWR])
-	#endif
-	for(long rsp = 0; rsp < param->d_space_vol[mu]; rsp++)
-		{
-		long r = sisp_and_mu_to_si(geo, rsp, 0, mu);
-		GAUGE_GROUP matrix, matrix2;
-		one(&matrix);
-		for(int i = 0; i < param->d_size[mu]; i++)
-			{
-			times_equal_lf(&matrix, LINK(GC->lattice, r, mu, param));
-			r = nnp(geo, r, mu);
-			}
-		equal(&matrix2, &matrix);
-		for(int i = 0; i < MAX_POLY_PWR; i++)
-			{
-			rep[i] += retr(&matrix);
-			imp[i] += imtr(&matrix);
-			times_equal(&matrix, &matrix2);
-			}
-		}
-	for(int i = 0; i < MAX_POLY_PWR; i++)
-		{
-		repoly_pwrs[i] = rep[i] * param->d_inv_space_vol[mu];
-		impoly_pwrs[i] = imp[i] * param->d_inv_space_vol[mu];
-		}
+		polyakov(GC, geo, param, mu, i + 1, &(repoly_pwrs[i]), &(impoly_pwrs[i]));
 	}
 
 
@@ -772,29 +824,6 @@ double loc_topcharge(Gauge_Conf const *const GC,
 	}
 
 
-// compute and write to binary file the charge density
-void charge_density(Gauge_Conf const *const GC,
-                    Geometry const *const geo,
-                    GParam const *const param,
-                    Meas_Utils *const meas_aux,
-                    int const meas_count)
-	{
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS)
-	#endif
-	for(long r = 0; r < param->d_volume; r++)
-		{
-		meas_aux->scalar_density[r] = loc_topcharge(GC, geo, param, r);;
-		//TODO: try parallel writing with pwrite() if available
-		}
-
-	FILE *fp = meas_aux->chargedensityfilep;
-	fwrite(&(GC->update_index), sizeof(long), 1, fp);
-	fwrite(&meas_count, sizeof(int), 1, fp);
-	fwrite(meas_aux->scalar_density, sizeof(double), (size_t) param->d_volume, fp);
-	}
-
-
 // compute the topological charge
 // see readme for more details
 double topcharge(Gauge_Conf const *const GC,
@@ -822,149 +851,156 @@ double topcharge(Gauge_Conf const *const GC,
 	}
 
 
-void topcharge_slices(Gauge_Conf const *const GC,
-                      Geometry const *const geo,
-                      GParam const *const param,
-                      int const mu,
-                      double *slices,
-                      int const meas_count,
-                      FILE *filep)
-	{
-	int const L_mu = param->d_size[mu];
-	int const offset = (int) (GC->translation[mu] % L_mu);
-	for(int i = 0; i < L_mu; i++) slices[i] = 0.0;
-
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS) reduction(+:slices[:L_mu])
-	#endif
-	for(long r = 0; r < (param->d_volume); r++)
-		{
-		int const x_mu = periodic_condition(geo->d_mucomp[mu][r] - offset, L_mu);
-		slices[x_mu] += loc_topcharge(GC, geo, param, r);
-		}
-
-	fprintf(filep, "%ld %d ", GC->update_index, meas_count);
-	for(int i = 0; i < L_mu; i++) fprintf(filep, " % 18.12e", slices[i]);
-	fprintf(filep, "\n");
-	}
-
-
+// one gang per row (k, x), the vector lanes of the gang reduce the sites of the slice
 void topcharge_p_slices(Gauge_Conf const *const GC,
                         Geometry const *const geo,
                         GParam const *const param,
                         int const mu,
                         int const nu,
-                        Meas_Utils *const meas_aux,
-                        int const meas_count)
+                        double const *const q_dens,
+                        double *const sums)
 	{
+	REQUIRE(nu >= 0 && nu < STDIM, "direction of charge_p_slices (test_flag) must be in [0, %d), got %d", STDIM, nu);
+
+	int const dev = gc_on_device(GC);
 	int const L_mu = param->d_size[mu];
 	int const L_nu = param->d_size[nu];
-	int const offset_mu = (int) (GC->translation[mu] % L_mu);
 	int const offset_nu = (int) (GC->translation[nu] % L_nu);
-	double *slicesre = meas_aux->real_slices;
-	double *slicesim = meas_aux->imag_slices;
-	FILE *const filep = meas_aux->q_slices_filep;
+	long const space_vol = param->d_space_vol[mu];
+	long const n_rows = (long) L_nu * L_mu;
+	long const V = param->d_volume;
+	(void) V;
 
+	#ifdef OPENACC_MODE
+	#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) if(dev) present(geo[0:1], q_dens[0:V], sums[0:2 * n_rows]) async(QUEUE_DEVICE)
+	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
 	#endif
-	for(long r = 0; r < param->d_volume; r++)
-		meas_aux->scalar_density[r] = loc_topcharge(GC, geo, param, r);
-	double const *const charge = meas_aux->scalar_density;
-
-	for(int k = 0; k < L_nu; k++)
+	for(long row = 0; row < n_rows; row++)
 		{
+		int const k = (int) (row / L_mu);
+		int const x = (int) (row % L_mu);
 		double const p = k * PI2 / L_nu;
-		for(int i = 0; i < L_mu; i++)
-			{
-			slicesre[i] = 0.0;
-			slicesim[i] = 0.0;
-			}
+		double s_re = 0.0, s_im = 0.0;
 
-		#ifdef OPENMP_MODE
-		#pragma omp parallel for num_threads(NTHREADS) reduction(+:slicesre[:L_mu]) reduction(+:slicesim[:L_mu])
+		#ifdef OPENACC_MODE
+		#pragma acc loop vector reduction(+:s_re, s_im)
 		#endif
-		for(long r = 0; r < (param->d_volume); r++)
+		for(long rsp = 0; rsp < space_vol; rsp++)
 			{
-			int const x_mu = periodic_condition(geo->d_mucomp[mu][r] - offset_mu, L_mu);
+			long const r = sisp_and_mu_to_si(geo, rsp, x, mu);
 			int const x_nu = periodic_condition(geo->d_mucomp[nu][r] - offset_nu, L_nu);
 			double const ph = p * x_nu;
-			slicesre[x_mu] += cos(ph) * charge[r];
-			slicesim[x_mu] += sin(ph) * charge[r];
+			s_re += cos(ph) * q_dens[r];
+			s_im += sin(ph) * q_dens[r];
 			}
-
-		fprintf(filep, "%ld %d %d ", GC->update_index, meas_count, k);
-		for(int i = 0; i < L_mu; i++) fprintf(filep, " % 18.12e % 18.12e", slicesre[i], slicesim[i]);
-		fprintf(filep, "\n");
+		sums[2 * row] = s_re;
+		sums[2 * row + 1] = s_im;
 		}
-	}
 
-
-// sum loc_topcharge over STDIM-1 dirs and then the abs value of the result over the remaining dir
-double topcharge_prime(Gauge_Conf const *const GC,
-                       Geometry const *const geo,
-                       GParam const *const param,
-                       int const dir)
-	{
-	double res = 0.0;
-
-	double *tmp;
-	allocate_array_double(&tmp, param->d_size[dir], __FILE__, __LINE__);
-	for(int i = 0; i < param->d_size[dir]; i++) tmp[i] = 0.0;
-
-	#ifdef OPENMP_MODE
-	#pragma omp parallel num_threads(NTHREADS)
+	#ifdef OPENACC_MODE
+	#pragma acc update self(sums[0:2 * n_rows]) if(dev) async(QUEUE_DEVICE)
 	#endif
-	{
-		double *tmp_private;
-		allocate_array_double(&tmp_private, param->d_size[dir], __FILE__, __LINE__);
-		for(int j = 0; j < param->d_size[dir]; j++) tmp_private[j] = 0;
-
-		#ifdef OPENMP_MODE
-		#pragma omp for
-		#endif
-		for(long r = 0; r < (param->d_volume); r++)
-			{
-			int cartcoord[STDIM];
-			si_to_cart(cartcoord, r, param);
-			tmp_private[cartcoord[dir]] += loc_topcharge(GC, geo, param, r);
-			}
-		#ifdef OPENMP_MODE
-		#pragma omp critical
-		#endif
-		{
-			for(int j = 0; j < param->d_size[dir]; j++) tmp[j] += tmp_private[j];
-		}
-
-		free(tmp_private);
+	wait_device_queue(dev);
 	}
 
-	for(int i = 0; i < param->d_size[dir]; i++) res += fabs(tmp[i]);
-	free(tmp);
 
-	return res;
+// sum loc_topcharge over STDIM-1 dirs and then the abs value of the result over the remaining dir, for every dir:
+// partial sums of PRIME_SUM_CHUNK sites of a slice (one gang each, rows ordered by dir, x, chunk), then the sums of
+// the slices and of their absolute values on the host; the charge of every site is computed once per direction
+void topcharge_prime(Gauge_Conf const *const GC,
+                     Geometry const *const geo,
+                     GParam const *const param,
+                     double *const sums,
+                     double *const charge_prime)
+	{
+	int const dev = gc_on_device(GC);
+	long const n_rows = prime_rows(param);
+
+	#ifdef OPENACC_MODE
+	#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], sums[0:n_rows]) async(QUEUE_DEVICE)
+	#endif
+	#ifdef OPENMP_MODE
+	#pragma omp parallel for num_threads(NTHREADS)
+	#endif
+	for(long row = 0; row < n_rows; row++)
+		{
+		// row -> direction, slice, chunk
+		int dir = 0;
+		long rr = row;
+		long n_chunk = prime_chunks(param, 0);
+		while(rr >= (long) param->d_size[dir] * n_chunk)
+			{
+			rr -= (long) param->d_size[dir] * n_chunk;
+			dir++;
+			n_chunk = prime_chunks(param, dir);
+			}
+		int const x = (int) (rr / n_chunk);
+		long const begin = (rr % n_chunk) * PRIME_SUM_CHUNK;
+		long const end = (begin + PRIME_SUM_CHUNK < param->d_space_vol[dir]) ? begin + PRIME_SUM_CHUNK : param->d_space_vol[dir];
+		double s = 0.0;
+
+		#ifdef OPENACC_MODE
+		#pragma acc loop vector reduction(+:s)
+		#endif
+		for(long rsp = begin; rsp < end; rsp++)
+			s += loc_topcharge(GC, geo, param, sisp_and_mu_to_si(geo, rsp, x, dir));
+		sums[row] = s;
+		}
+
+	#ifdef OPENACC_MODE
+	#pragma acc update self(sums[0:n_rows]) if(dev) async(QUEUE_DEVICE)
+	#endif
+	wait_device_queue(dev);
+
+	long row = 0;
+	for(int dir = 0; dir < STDIM; dir++)
+		{
+		long const n_chunk = prime_chunks(param, dir);
+		double res = 0.0;
+		for(int x = 0; x < param->d_size[dir]; x++)
+			{
+			double slice = 0.0;
+			for(long c = 0; c < n_chunk; c++) slice += sums[row++];
+			res += fabs(slice);
+			}
+		charge_prime[dir] = res;
+		}
 	}
 
 
 // chi^\prime = (1/8) int d^4x |x|^2 <q(x)q(0)> = < (1/8) int d^4x |x|^2 q(x) q(0) > = < G2 >
 // This function computes the quantity (q(0)/8) sum_{x} d(x,0)^2 q(x) = a^2 G2, whose mean over the ensemble is a^2 chi^\prime
 // d(x,y) = lattice distance between sites x and y keeping periodic boundary conditions into account (i.e., the shortest distance between x and y)
+// q(0) is taken from the same loop (second reduction variable)
 double topo_chi_prime(Gauge_Conf const *const GC,
                       Geometry const *const geo,
                       GParam const *const param)
 	{
-	double res = 0.0;
+	double res = 0.0, q0 = 0.0;
+	int const dev = gc_on_device(GC);
+	long const n_sites = flow_order_sites(param); // flow order (link_layout.h): neighbours reused from the cache
 
-	#ifdef OPENMP_MODE
-	#pragma omp parallel for num_threads(NTHREADS) reduction(+: res)
+	#ifdef OPENACC_MODE
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res, q0) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
 	#endif
-	for(long r = 0; r < (param->d_volume); r++)
+	#ifdef OPENMP_MODE
+	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : res, q0)
+	#endif
+	for(long s = 0; s < n_sites; s++)
 		{
-		res += square_distance(r, 0, param) * loc_topcharge(GC, geo, param, r);
+		long const r = flow_order_site(s, param);
+		if(r >= 0)
+			{
+			double const q = loc_topcharge(GC, geo, param, r);
+			res += square_distance(r, 0, param) * q;
+			if(r == 0) q0 += q;
+			}
 		}
-	res *= loc_topcharge(GC, geo, param, 0) / (2 * STDIM); // res *= q(0) / 8
+	wait_device_queue(dev);
 
-	return res;
+	return res * (q0 / (2 * STDIM)); // res *= q(0) / 8
 	}
 
 
@@ -1028,13 +1064,18 @@ void action(Gauge_Conf const *const GC,
             GParam const *const param,
             double *S_wilson, double *S_theta, double *S_total, double *V_mc)
 	{
-	// compute Wilson and theta terms of the action as sum of forces on the links
+	// compute Wilson and theta terms of the action as sum of forces on the links (the clovers on the same side as the
+	// loop: compute_clovers runs on the device holding GC if gc_on_device)
 	double Sw = 0.0, St = 0.0;
+	int const dev = gc_on_device(GC);
 	#ifdef THETA_MODE
 	for(int dir = 0; dir < STDIM; dir++)
 		{
 		compute_clovers(GC, geo, param, dir);
 		}
+	#endif
+	#ifdef OPENACC_MODE
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : Sw, St) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : Sw, St)
@@ -1054,6 +1095,7 @@ void action(Gauge_Conf const *const GC,
 		Sw += retr(&staple_wilson);
 		St += retr(&staple_topo);
 		}
+	wait_device_queue(dev);
 	double const S0 = (double) (param->d_n_planes * param->d_volume) / 2;
 	*S_wilson = param->d_beta * (S0 - Sw / 4.0); // Wilson term: degree 4 in the links, sum of forces divided by 4
 	*S_theta = -param->d_beta * St / 8.0;        // Theta term: degree 8 in the links, sum of forces divided by 8
@@ -1284,8 +1326,8 @@ void close_data_files(Meas_Utils meas_aux, int const replica_index, GParam const
 	if(param->d_energy_slices_meas == 1)
 		fclose(meas_aux.e_slices_filep);
 
-	// charge_slices file
-	if(param->d_charge_slices_meas == 1)
+	// charge_slices file (also charge_p_slices)
+	if(param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1)
 		fclose(meas_aux.q_slices_filep);
 
 	// clover_energy_density file
@@ -1371,22 +1413,30 @@ void init_meas_utils(Meas_Utils *meas_aux, GParam const *const param, int const 
 			}
 		}
 
-	// allocate arrays for density profiles
-	if(param->d_energy_slices_meas == 1 || param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1)
-		allocate_array_double(&(meas_aux->real_slices), param->d_max_size, __FILE__, __LINE__);
-
-	if(param->d_charge_p_slices_meas == 1)
-		allocate_array_double(&(meas_aux->imag_slices), param->d_max_size, __FILE__, __LINE__);
-
-	if(param->d_energy_density_meas == 1 || param->d_charge_density_meas == 1 || param->d_charge_p_slices_meas == 1)
-		allocate_array_double(&(meas_aux->scalar_density), param->d_volume, __FILE__, __LINE__);
-
-	if(param->d_polyakov_density_meas == 1)
+	// buffers of the densities, slices and charge_prime, only if some observable needs them: owned by the physical
+	// replica, shared by the other replicas (init_meas_utils_replica, the measurements are sequential)
+	meas_aux->energy_dens = NULL;
+	meas_aux->charge_dens = NULL;
+	meas_aux->sums = NULL;
+	meas_aux->n_sums = 0;
+	meas_aux->polyre_density = NULL;
+	meas_aux->polyim_density = NULL;
+	meas_aux->n_poly_density = 0;
+	if(replica_index == 0)
 		{
-		long max_space_vol = 0;
-		for(int i = 0; i < STDIM; i++) if(param->d_space_vol[i] > max_space_vol) max_space_vol = param->d_space_vol[i];
-		allocate_array_double(&(meas_aux->polyre_density), max_space_vol, __FILE__, __LINE__);
-		allocate_array_double(&(meas_aux->polyim_density), max_space_vol, __FILE__, __LINE__);
+		if(meas_energy_dens_needed(param))
+			allocate_array_double(&(meas_aux->energy_dens), param->d_volume, __FILE__, __LINE__);
+		if(meas_charge_dens_needed(param))
+			allocate_array_double(&(meas_aux->charge_dens), param->d_volume, __FILE__, __LINE__);
+		meas_aux->n_sums = meas_sums_size(param);
+		if(meas_aux->n_sums > 0)
+			allocate_array_double(&(meas_aux->sums), meas_aux->n_sums, __FILE__, __LINE__);
+		meas_aux->n_poly_density = meas_poly_density_size(param);
+		if(meas_aux->n_poly_density > 0)
+			{
+			allocate_array_double(&(meas_aux->polyre_density), meas_aux->n_poly_density, __FILE__, __LINE__);
+			allocate_array_double(&(meas_aux->polyim_density), meas_aux->n_poly_density, __FILE__, __LINE__);
+			}
 		}
 
 	// open data files
@@ -1457,18 +1507,12 @@ void free_meas_utils(Meas_Utils meas_aux, GParam const *const param, int const r
 			}
 		}
 
-	// free arrays for density profiles
-	if(param->d_energy_slices_meas == 1 || param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1)
-		free(meas_aux.real_slices);
-
-	if(param->d_charge_p_slices_meas == 1)
-		free(meas_aux.imag_slices);
-
-	if(param->d_energy_density_meas == 1 || param->d_charge_density_meas == 1 || param->d_charge_p_slices_meas == 1)
-		free(meas_aux.scalar_density);
-
-	if(param->d_polyakov_density_meas == 1)
+	// free the buffers of the densities, slices and charge_prime (owned by the physical replica; NULL if not needed)
+	if(replica_index == 0)
 		{
+		free(meas_aux.energy_dens);
+		free(meas_aux.charge_dens);
+		free(meas_aux.sums);
 		free(meas_aux.polyre_density);
 		free(meas_aux.polyim_density);
 		}
@@ -1490,8 +1534,17 @@ void init_meas_utils_replica(Meas_Utils **meas_aux, GParam const *const param)
 	for(int i = 1; i < param->d_N_replica_pt; i++)
 		{
 		init_meas_utils(&((*meas_aux)[i]), param, i);
+		Meas_Utils *const mi = &((*meas_aux)[i]);
+		Meas_Utils const *const m0 = &((*meas_aux)[0]);
 		for(int k = 0; k < 4; k++)
-			(*meas_aux)[i].lattice_aux[k] = (*meas_aux)[0].lattice_aux[k];
+			mi->lattice_aux[k] = m0->lattice_aux[k];
+		mi->energy_dens = m0->energy_dens;
+		mi->charge_dens = m0->charge_dens;
+		mi->sums = m0->sums;
+		mi->n_sums = m0->n_sums;
+		mi->polyre_density = m0->polyre_density;
+		mi->polyim_density = m0->polyim_density;
+		mi->n_poly_density = m0->n_poly_density;
 		}
 	#endif
 	}
@@ -1524,30 +1577,117 @@ void free_meas_utils_replica(Meas_Utils *meas_aux, GParam const *const param)
 	}
 
 
-// 1 if some observable computed only on the host is measured (densities, slices, charge_prime, chi_prime,
-// multipolyakov, polyakov_powers, action)
-static int host_only_meas(GParam const *const param)
+// record of a binary density file: update index, measure count, n values
+static void write_density(FILE *const fp, Gauge_Conf const *const GC, double const *const values, long const n,
+                          int const meas_count)
 	{
-	return param->d_energy_density_meas == 1 || param->d_charge_density_meas == 1 || param->d_polyakov_density_meas == 1 ||
-	       param->d_polyakov_powers_meas == 1 || param->d_multipolyakov_order >= 1 || param->d_chi_prime_meas == 1 ||
-	       param->d_charge_prime_meas == 1 || param->d_energy_slices_meas == 1 || param->d_charge_slices_meas == 1 ||
-	       param->d_charge_p_slices_meas == 1 || param->d_action_meas == 1;
+	fwrite(&(GC->update_index), sizeof(long), 1, fp);
+	fwrite(&meas_count, sizeof(int), 1, fp);
+	fwrite(values, sizeof(double), (size_t) n, fp);
 	}
 
 
-// before the observables computed only on the host (they only read the configuration): copy the lattice and Z of GC
-// to the host if GC is on a device
-static void sync_host_meas(Gauge_Conf *const GC, GParam const *const param)
+// line of a slices file: the sums of density_slices along mu (coordinates of the lattice) times norm, in the order of
+// the coordinates without the translation of GC
+static void write_slices(FILE *const fp, Gauge_Conf const *const GC, GParam const *const param, int const mu,
+                         double const *const sums, double const norm, int const meas_count)
 	{
-	if(host_only_meas(param) && gc_on_device(GC)) copy_gauge_conf_to_host(GC, param, GC_LATTICE | GC_Z);
+	int const L_mu = param->d_size[mu];
+	int const offset = (int) (GC->translation[mu] % L_mu);
+	fprintf(fp, "%ld %d ", GC->update_index, meas_count);
+	for(int i = 0; i < L_mu; i++) fprintf(fp, " % 18.12e", sums[periodic_condition(i + offset, L_mu)] * norm);
+	fprintf(fp, "\n");
+	}
+
+
+// lines of charge_p_slices: the sums of topcharge_p_slices, one line per k, slices in the order of the coordinates
+// along mu without the translation of GC
+static void write_p_slices(FILE *const fp, Gauge_Conf const *const GC, GParam const *const param, int const mu,
+                           int const nu, double const *const sums, int const meas_count)
+	{
+	int const L_mu = param->d_size[mu];
+	int const L_nu = param->d_size[nu];
+	int const offset = (int) (GC->translation[mu] % L_mu);
+	for(int k = 0; k < L_nu; k++)
+		{
+		fprintf(fp, "%ld %d %d ", GC->update_index, meas_count, k);
+		for(int i = 0; i < L_mu; i++)
+			{
+			long const row = (long) k * L_mu + periodic_condition(i + offset, L_mu);
+			fprintf(fp, " % 18.12e % 18.12e", sums[2 * row], sums[2 * row + 1]);
+			}
+		fprintf(fp, "\n");
+		}
+	}
+
+
+// densities, Polyakov density, slices (written to their files) and charge_prime (if measured, in charge_prime[STDIM]):
+// the energy and charge of every site are computed once for all of them, in the buffers of meas_buffers (allocated
+// and filled only if some observable needs them: meas_energy_dens_needed, meas_charge_dens_needed)
+static void perform_measures_buffers(Gauge_Conf const *const GC, Geometry const *const geo, GParam const *const param,
+                                     Meas_Utils *const meas_aux, int const meas_count, double *const charge_prime)
+	{
+	Meas_Utils *const mb = meas_buffers(meas_aux);
+	double *const e_dens = meas_energy_dens_needed(param) ? mb->energy_dens : NULL;
+	double *const q_dens = meas_charge_dens_needed(param) ? mb->charge_dens : NULL;
+
+	if(e_dens != NULL || q_dens != NULL) local_densities(GC, geo, param, e_dens, q_dens);
+
+	if(param->d_energy_density_meas == 1)
+		{
+		density_to_host(GC, e_dens, param->d_volume);
+		write_density(meas_aux->energydensityfilep, GC, e_dens, param->d_volume, meas_count);
+		}
+	if(param->d_charge_density_meas == 1)
+		{
+		density_to_host(GC, q_dens, param->d_volume);
+		write_density(meas_aux->chargedensityfilep, GC, q_dens, param->d_volume, meas_count);
+		}
+	if(param->d_polyakov_density_meas == 1)
+		{
+		for(int i = 0; i < STDIM; i++)
+			{
+			polyakov_density(GC, geo, param, i, mb->polyre_density, mb->polyim_density);
+			FILE *const fp = meas_aux->polyakovdensityfilep[i];
+			write_density(fp, GC, mb->polyre_density, param->d_space_vol[i], meas_count);
+			fwrite(mb->polyim_density, sizeof(double), (size_t) param->d_space_vol[i], fp);
+			}
+		}
+	if(param->d_charge_prime_meas == 1) topcharge_prime(GC, geo, param, mb->sums, charge_prime);
+	if(param->d_energy_slices_meas == 1)
+		{
+		density_slices(GC, geo, param, 0, e_dens, mb->sums);
+		write_slices(meas_aux->e_slices_filep, GC, param, 0, mb->sums, param->d_inv_space_vol[0], meas_count);
+		}
+	if(param->d_charge_slices_meas == 1)
+		{
+		density_slices(GC, geo, param, 0, q_dens, mb->sums);
+		write_slices(meas_aux->q_slices_filep, GC, param, 0, mb->sums, 1.0, meas_count);
+		}
+	if(param->d_charge_p_slices_meas == 1)
+		{
+		topcharge_p_slices(GC, geo, param, 0, param->d_test_flag, q_dens, mb->sums);
+		write_p_slices(meas_aux->q_slices_filep, GC, param, 0, param->d_test_flag, mb->sums, meas_count);
+		}
+	}
+
+
+// flush the files of the measurements of a configuration
+static void flush_meas_files(Meas_Utils const *const meas_aux, GParam const *const param)
+	{
+	fflush(meas_aux->datafilep);
+	if(param->d_energy_density_meas == 1) fflush(meas_aux->energydensityfilep);
+	if(param->d_charge_density_meas == 1) fflush(meas_aux->chargedensityfilep);
+	if(param->d_polyakov_density_meas == 1) for(int i = 0; i < STDIM; i++) fflush(meas_aux->polyakovdensityfilep[i]);
+	if(param->d_energy_slices_meas == 1) fflush(meas_aux->e_slices_filep);
+	if(param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1) fflush(meas_aux->q_slices_filep);
+	if(param->d_chi_prime_meas == 1) fflush(meas_aux->chiprimefilep);
 	}
 
 
 void perform_measures_localobs_hot(Gauge_Conf *const GC, Geometry const *const geo, GParam const *const param,
                                    Meas_Utils *meas_aux)
 	{
-	sync_host_meas(GC, param);
-
 	int i;
 	double plaqs = 0.0, plaqt = 0.0, clover_energy = 0.0, charge = 0.0, chi_prime = 0.0, multipolyre = 0.0, multipolyim = 0.0; // =0.0 to suppress gcc warning
 	double polyre[STDIM] = {0}, polyim[STDIM] = {0}, charge_prime[STDIM] = {0}, polyre_pwrs[MAX_POLY_PWR] = {0}, polyim_pwrs[MAX_POLY_PWR] = {0};
@@ -1558,17 +1698,11 @@ void perform_measures_localobs_hot(Gauge_Conf *const GC, Geometry const *const g
 	if(param->d_clover_energy_meas == 1 && param->d_charge_meas == 1) clover_energy_and_topcharge(GC, geo, param, &clover_energy, &charge);
 	else if(param->d_clover_energy_meas == 1) clover_disc_energy(GC, geo, param, &clover_energy);
 	else if(param->d_charge_meas == 1) charge = topcharge(GC, geo, param);
-	if(param->d_energy_density_meas == 1) energy_density(GC, geo, param, meas_aux, 0);
-	if(param->d_charge_density_meas == 1) charge_density(GC, geo, param, meas_aux, 0);
 	if(param->d_polyakov_meas == 1) for(i = 0; i < STDIM; i++) polyakov(GC, geo, param, i, 1, &(polyre[i]), &(polyim[i]));
 	if(param->d_polyakov_powers_meas == 1) polyakov_powers(GC, geo, param, 0, polyre_pwrs, polyim_pwrs);
 	if(param->d_multipolyakov_order >= 1) multipolyakov(GC, geo, param, &(multipolyre), &(multipolyim));
-	if(param->d_polyakov_density_meas == 1) for(i = 0; i < STDIM; i++) polyakov_density(GC, geo, param, i, meas_aux, 0);
 	if(param->d_chi_prime_meas == 1) chi_prime = topo_chi_prime(GC, geo, param);
-	if(param->d_charge_prime_meas == 1) for(i = 0; i < STDIM; i++) charge_prime[i] = topcharge_prime(GC, geo, param, i);
-	if(param->d_energy_slices_meas == 1) clover_energy_slices(GC, geo, param, 0, meas_aux->real_slices, 0, meas_aux->e_slices_filep);
-	if(param->d_charge_slices_meas == 1) topcharge_slices(GC, geo, param, 0, meas_aux->real_slices, 0, meas_aux->q_slices_filep);
-	if(param->d_charge_p_slices_meas == 1) topcharge_p_slices(GC, geo, param, 0, param->d_test_flag, meas_aux, 0);
+	perform_measures_buffers(GC, geo, param, meas_aux, 0, charge_prime); // densities, slices, charge_prime
 	if(param->d_action_meas == 1) action(GC, geo, param, &action1, &action2, &action3, &potential);
 
 	// print meas (density profiles already printed)
@@ -1584,42 +1718,36 @@ void perform_measures_localobs_hot(Gauge_Conf *const GC, Geometry const *const g
 	if(param->d_action_meas == 1) fprintf(meas_aux->datafilep, "% 18.12e % 18.12e % 18.12e % 18.12e ", action1, action2, action3, potential);
 
 	// flush data files
-	fflush(meas_aux->datafilep);
-	if(param->d_energy_density_meas == 1) fflush(meas_aux->energydensityfilep);
-	if(param->d_charge_density_meas == 1) fflush(meas_aux->chargedensityfilep);
-	if(param->d_polyakov_density_meas == 1) for(i = 0; i < STDIM; i++) fflush(meas_aux->polyakovdensityfilep[i]);
-	if(param->d_energy_slices_meas == 1) fflush(meas_aux->e_slices_filep);
-	if(param->d_charge_slices_meas == 1) fflush(meas_aux->q_slices_filep);
-	if(param->d_chi_prime_meas == 1) fflush(meas_aux->chiprimefilep);
+	flush_meas_files(meas_aux, param);
 	}
 
 
 void perform_measures_aux(Gauge_Conf *const GC, Geometry const *const geo, GParam const *const param,
                           int const meas_count, Meas_Utils *meas_aux)
 	{
-	sync_host_meas(GC, param);
-
+	// spatial and temporal plaquette
 	if(param->d_plaquette_meas == 1)
 		{
 		double plaqs, plaqt;
 		plaquette(GC, geo, param, &plaqs, &plaqt);
 		meas_aux->meanplaq[meas_count] = ((STDIM - 2.0) * plaqs + 2.0 * plaqt) / STDIM;
 		}
+
 	// clover energy and charge together if both are measured: the clovers are computed once
 	if(param->d_clover_energy_meas == 1 && param->d_charge_meas == 1)
 		clover_energy_and_topcharge(GC, geo, param, &(meas_aux->clover_energy[meas_count]), &(meas_aux->charge[meas_count]));
 	else if(param->d_clover_energy_meas == 1) clover_disc_energy(GC, geo, param, &(meas_aux->clover_energy[meas_count]));
 	else if(param->d_charge_meas == 1) meas_aux->charge[meas_count] = topcharge(GC, geo, param);
-	if(param->d_energy_density_meas == 1) energy_density(GC, geo, param, meas_aux, meas_count + 1);
-	if(param->d_charge_density_meas == 1) charge_density(GC, geo, param, meas_aux, meas_count + 1);
+
+	// Polyakov loops and chi prime
 	if(param->d_polyakov_meas == 1) for(int i = 0; i < STDIM; i++) polyakov(GC, geo, param, i, 1, &(meas_aux->polyre[meas_count][i]), &(meas_aux->polyim[meas_count][i]));
 	if(param->d_multipolyakov_order >= 1) multipolyakov(GC, geo, param, &(meas_aux->multipolyre[meas_count]), &(meas_aux->multipolyim[meas_count]));
-	if(param->d_polyakov_density_meas == 1) for(int i = 0; i < STDIM; i++) polyakov_density(GC, geo, param, i, meas_aux, meas_count + 1);
-	if(param->d_energy_slices_meas == 1) clover_energy_slices(GC, geo, param, 0, meas_aux->real_slices, meas_count + 1, meas_aux->e_slices_filep);
-	if(param->d_charge_slices_meas == 1) topcharge_slices(GC, geo, param, 0, meas_aux->real_slices, meas_count + 1, meas_aux->q_slices_filep);
-	if(param->d_charge_p_slices_meas == 1) topcharge_p_slices(GC, geo, param, 0, param->d_test_flag, meas_aux, meas_count + 1);
 	if(param->d_chi_prime_meas == 1) meas_aux->chi_prime[meas_count] = topo_chi_prime(GC, geo, param);
-	if(param->d_charge_prime_meas == 1) for(int i = 0; i < STDIM; i++) meas_aux->charge_prime[meas_count][i] = topcharge_prime(GC, geo, param, i);
+
+	// densities, slices, charge_prime
+	perform_measures_buffers(GC, geo, param, meas_aux, meas_count + 1, (param->d_charge_prime_meas == 1) ? meas_aux->charge_prime[meas_count] : NULL);
+
+	// acton contributions, debug only
 	if(param->d_action_meas == 1) action(GC, geo, param, &(meas_aux->action1[meas_count]), &(meas_aux->action2[meas_count]), &(meas_aux->action3[meas_count]), &(meas_aux->potential[meas_count]));
 	}
 
@@ -1762,7 +1890,7 @@ void perform_measures_localobs(Gauge_Conf *const GC,
 	fprintf(meas_aux->datafilep, "\n");
 	fflush(meas_aux->datafilep);
 	if(param->d_energy_slices_meas == 1) fflush(meas_aux->e_slices_filep);
-	if(param->d_charge_slices_meas == 1) fflush(meas_aux->q_slices_filep);
+	if(param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1) fflush(meas_aux->q_slices_filep);
 	if(param->d_chi_prime_meas == 1) fflush(meas_aux->chiprimefilep);
 	}
 
@@ -1828,7 +1956,7 @@ void perform_measures_localobs_with_adaptive_gradflow_debug1(Gauge_Conf *const G
 	fprintf(meas_aux->datafilep, "\n");
 	fflush(meas_aux->datafilep);
 	if(param->d_energy_slices_meas == 1) fflush(meas_aux->e_slices_filep);
-	if(param->d_charge_slices_meas == 1) fflush(meas_aux->q_slices_filep);
+	if(param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1) fflush(meas_aux->q_slices_filep);
 	if(param->d_chi_prime_meas == 1) fflush(meas_aux->chiprimefilep);
 	}
 
@@ -1902,7 +2030,7 @@ void perform_measures_localobs_with_adaptive_gradflow_debug2(Gauge_Conf *const G
 	fprintf(meas_aux->datafilep, "\n");
 	fflush(meas_aux->datafilep);
 	if(param->d_energy_slices_meas == 1) fflush(meas_aux->e_slices_filep);
-	if(param->d_charge_slices_meas == 1) fflush(meas_aux->q_slices_filep);
+	if(param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1) fflush(meas_aux->q_slices_filep);
 	if(param->d_chi_prime_meas == 1) fflush(meas_aux->chiprimefilep);
 	}
 
@@ -1993,7 +2121,7 @@ void perform_measures_localobs_with_adaptive_gradflow_debug3(Gauge_Conf *const G
 	fprintf(meas_aux->datafilep, "\n");
 	fflush(meas_aux->datafilep);
 	if(param->d_energy_slices_meas == 1) fflush(meas_aux->e_slices_filep);
-	if(param->d_charge_slices_meas == 1) fflush(meas_aux->q_slices_filep);
+	if(param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1) fflush(meas_aux->q_slices_filep);
 	if(param->d_chi_prime_meas == 1) fflush(meas_aux->chiprimefilep);
 	}
 
@@ -2100,7 +2228,7 @@ void perform_measures_localobs_with_adaptive_gradflow_debug4(Gauge_Conf *const G
 	fprintf(meas_aux->datafilep, "\n");
 	fflush(meas_aux->datafilep);
 	if(param->d_energy_slices_meas == 1) fflush(meas_aux->e_slices_filep);
-	if(param->d_charge_slices_meas == 1) fflush(meas_aux->q_slices_filep);
+	if(param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1) fflush(meas_aux->q_slices_filep);
 	if(param->d_chi_prime_meas == 1) fflush(meas_aux->chiprimefilep);
 	}
 

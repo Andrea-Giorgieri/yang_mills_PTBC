@@ -256,6 +256,38 @@ void edit_params_meas_only(GParam *const param);
 
 void free_gparam(GParam *const param);
 
+
+// buffers of the measurements (Meas_Utils of gauge_conf.h): these conditions decide their allocation on the host
+// (init_meas_utils) and on the devices (init_device_data), their computation (perform_measures_*) and the memory
+// estimate of the devices
+
+// 1 if the measurements need the per-site clover energy (energy_density_meas, energy_slices_meas)
+int meas_energy_dens_needed(GParam const *const param);
+
+// 1 if the measurements need the per-site topological charge (charge_density_meas, charge_slices_meas,
+// charge_p_slices_meas)
+int meas_charge_dens_needed(GParam const *const param);
+
+// number of elements of the buffer of the sums of slices (energy/charge slices, charge_p_slices, charge_prime), 0 if
+// not needed
+long meas_sums_size(GParam const *const param);
+
+// number of elements of each buffer of polyakov_density_meas (max over mu of d_space_vol[mu]), 0 if not needed
+long meas_poly_density_size(GParam const *const param);
+
+// sites per partial sum of topcharge_prime (one gang of the device per partial sum)
+#define PRIME_SUM_CHUNK 128
+
+// number of partial sums of a slice along dir in topcharge_prime
+ACC_ROUTINE_SEQ
+static inline long prime_chunks(GParam const *const param, int const dir)
+	{
+	return (param->d_space_vol[dir] + PRIME_SUM_CHUNK - 1) / PRIME_SUM_CHUNK;
+	}
+
+// number of partial sums of topcharge_prime (all the directions)
+long prime_rows(GParam const *const param);
+
 // print simulation parameters aux
 void print_configuration_parameters(FILE *fp);
 

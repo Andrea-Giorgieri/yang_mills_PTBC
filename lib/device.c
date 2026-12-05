@@ -90,6 +90,12 @@ size_t bytes_shared(GParam const *const param)
 	if(param->d_agf_num_meas > 0 || param->d_gf_num_meas > 0 || param->d_coolrepeat > 0)
 		bytes += 4 * (size_t) lattice_elems(param) * sizeof(GAUGE_ELEM);
 
+	// buffers of the densities, slices and charge_prime, one set per device (only those allocated by init_meas_utils)
+	bytes += (size_t) (meas_energy_dens_needed(param) + meas_charge_dens_needed(param)) * (size_t) V * sizeof(double);
+	bytes += (size_t) meas_sums_size(param) * sizeof(double);
+	bytes += 2 * (size_t) meas_poly_density_size(param) * sizeof(double);
+	bytes += (size_t) param->d_multipolyakov_order * sizeof(int); // d_multipolyakov_dirs
+
 	return bytes;
 	}
 

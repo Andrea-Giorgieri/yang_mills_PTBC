@@ -151,13 +151,8 @@ typedef struct Meas_Utils
 	double **polyim;
 	double *multipolyre;
 	double *multipolyim;
-	double *polyre_density;
-	double *polyim_density;
 	double *chi_prime;
 	double **charge_prime;
-	double *real_slices;
-	double *imag_slices;
-	double *scalar_density;
 	double *action1;
 	double *action2;
 	double *action3;
@@ -165,6 +160,17 @@ typedef struct Meas_Utils
 
 	// for adaptive gradient flow
 	GAUGE_ELEM *lattice_aux[4]; // array of 4 lattices (storage of include/link_layout.h)
+
+	// buffers of the densities, slices and charge_prime, allocated only when an observable needs them (conditions:
+	// meas_energy_dens_needed, meas_charge_dens_needed, meas_sums_size, polyakov_density_meas); like lattice_aux they are
+	// owned by the physical replica, shared by the other replicas and present on every device
+	double *energy_dens;    // [volume] clover energy of every site
+	double *charge_dens;    // [volume] topological charge of every site
+	double *sums;           // [n_sums] sums of the slices (rows) of a density
+	long n_sums;            // number of elements of sums (0: not allocated)
+	double *polyre_density; // [n_poly_density] real part of the Polyakov loop of every spatial site
+	double *polyim_density; // [n_poly_density] imaginary part
+	long n_poly_density;    // max_mu d_space_vol[mu] (0: not allocated)
 
 	// pointers to data files
 	FILE *datafilep;
@@ -427,12 +433,6 @@ double loc_clover_energy(Gauge_Conf const *const GC,
                          GParam const *const param,
                          long const r);
 
-void energy_density(Gauge_Conf const *const GC,
-                    Geometry const *const geo,
-                    GParam const *const param,
-                    Meas_Utils *const meas_aux,
-                    int const meas_count);
-
 void clover_disc_energy(Gauge_Conf const *const GC,
                         Geometry const *const geo,
                         GParam const *const param,
@@ -444,20 +444,43 @@ void clover_energy_and_topcharge(Gauge_Conf const *const GC,
                                  double *const energy,
                                  double *const charge);
 
-void clover_energy_slices(Gauge_Conf const *const GC,
-                          Geometry const *const geo,
-                          GParam const *const param,
-                          int const mu,
-                          double *slices,
-                          int meas_count,
-                          FILE *filep);
+// Densities, slices and charge_prime. The functions run on the device holding GC if gc_on_device(GC) (otherwise on the
+// host) and read or write the buffers of meas_buffers() (Meas_Utils), present on every device.
 
+// conditions of allocation and computation of the buffers: meas_energy_dens_needed, meas_charge_dens_needed,
+// meas_sums_size, meas_poly_density_size (gparam.h)
+
+// element of Meas_Utils whose buffers the measurements use: device_meas_aux() (the buffers on the devices) if set,
+// otherwise meas_aux
+Meas_Utils *meas_buffers(Meas_Utils *meas_aux);
+
+// clover energy (e_dens, if not NULL) and topological charge (q_dens, if not NULL) of every site; on the device the
+// values stay there (density_to_host); with both in 4D the six clovers of a site are computed once
+void local_densities(Gauge_Conf const *const GC,
+                     Geometry const *const geo,
+                     GParam const *const param,
+                     double *const e_dens,
+                     double *const q_dens);
+
+// copy n values of a buffer from the device holding GC to the host (nothing if GC is not on a device)
+void density_to_host(Gauge_Conf const *const GC, double *const buf, long const n);
+
+// sums[x] = sum of dens over the slice x (coordinate x of the lattice, without the translation of GC) along mu, on the
+// host on return; dens from local_densities
+void density_slices(Gauge_Conf const *const GC,
+                    Geometry const *const geo,
+                    GParam const *const param,
+                    int const mu,
+                    double const *const dens,
+                    double *const sums);
+
+// Polyakov loop along mu of every spatial site (on the host on return)
 void polyakov_density(Gauge_Conf const *const GC,
                       Geometry const *const geo,
                       GParam const *const param,
-                      int mu,
-                      Meas_Utils *const meas_aux,
-                      int const meas_count);
+                      int const mu,
+                      double *const re,
+                      double *const im);
 
 void polyakov(Gauge_Conf const *const GC,
               Geometry const *const geo,
@@ -493,35 +516,28 @@ double loc_topcharge(Gauge_Conf const *const GC,
                      GParam const *const param,
                      long r);
 
-void charge_density(Gauge_Conf const *const GC,
-                    Geometry const *const geo,
-                    GParam const *const param,
-                    Meas_Utils *const meas_aux,
-                    int const meas_count);
-
 double topcharge(Gauge_Conf const *const GC,
                  Geometry const *const geo,
                  GParam const *const param);
 
-void topcharge_slices(Gauge_Conf const *const GC,
-                      Geometry const *const geo,
-                      GParam const *const param,
-                      int const mu,
-                      double *slices,
-                      int const meas_count,
-                      FILE *filep);
-
+// sums[2 * (k * L_mu + x)] and sums[2 * (k * L_mu + x) + 1]: sums of cos(p_k x_nu) q and sin(p_k x_nu) q over the slice x
+// along mu (coordinate of the lattice, without the translation of GC), x_nu translated, p_k = 2 pi k / L_nu, k < L_nu;
+// on the host on return; q_dens from local_densities
 void topcharge_p_slices(Gauge_Conf const *const GC,
                         Geometry const *const geo,
                         GParam const *const param,
                         int const mu,
                         int const nu,
-                        Meas_Utils *const meas_aux,
-                        int const meas_count);
+                        double const *const q_dens,
+                        double *const sums);
 
-double topcharge_prime(Gauge_Conf const *const GC,
-                       Geometry const *const geo,
-                       GParam const *const param, int const dir);
+// charge_prime[dir] = sum over the slices along dir of |charge of the slice|, for every dir (sums: buffer of
+// meas_sums_size elements for the partial sums)
+void topcharge_prime(Gauge_Conf const *const GC,
+                     Geometry const *const geo,
+                     GParam const *const param,
+                     double *const sums,
+                     double *const charge_prime);
 
 double topo_chi_prime(Gauge_Conf const *const GC,
                       Geometry const *const geo,

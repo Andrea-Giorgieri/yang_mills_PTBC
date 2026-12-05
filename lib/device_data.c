@@ -5,6 +5,7 @@
 #include "../include/device_data.h"
 
 #include <complex.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -161,6 +162,32 @@ static long mutimespace_rows(GParam const *const param)
 // shared data (current device)
 // ---------------------------------------------------------------------------------------------------------------------
 
+// buffer member of meas_aux[0] with n doubles (only allocated, not copied; nothing if NULL), attached also to the
+// elements meas_aux[1 : n_meas] that share it (init_meas_utils_replica)
+static void enter_meas_buffer(Meas_Utils *meas_aux, int const n_meas, size_t const member_offset, long const n)
+	{
+	double **const m0 = (double **) ((char *) &(meas_aux[0]) + member_offset);
+	if(*m0 == NULL) return;
+	enter_1d((void **) m0, (size_t) n * sizeof(double), 0);
+	for(int m = 1; m < n_meas; m++)
+		{
+		double **const mm = (double **) ((char *) &(meas_aux[m]) + member_offset);
+		if(*mm == *m0) acc_attach((void **) mm);
+		}
+	}
+
+static void exit_meas_buffer(Meas_Utils *meas_aux, int const n_meas, size_t const member_offset, long const n)
+	{
+	double **const m0 = (double **) ((char *) &(meas_aux[0]) + member_offset);
+	if(*m0 == NULL) return;
+	for(int m = 1; m < n_meas; m++)
+		{
+		double **const mm = (double **) ((char *) &(meas_aux[m]) + member_offset);
+		if(*mm == *m0) acc_detach((void **) mm);
+		}
+	exit_1d((void **) m0, (size_t) n * sizeof(double));
+	}
+
 static void enter_shared(Geometry *geo, GParam *param, Rect_Utils *rect_aux, Meas_Utils *meas_aux, int const n_meas)
 	{
 	long const V = param->d_volume;
@@ -172,6 +199,8 @@ static void enter_shared(Geometry *geo, GParam *param, Rect_Utils *rect_aux, Mea
 	#ifdef MULTICANONICAL_MODE
 	enter_2d((void ***) &(param->d_grid), Nr, (size_t) Nr * (size_t) param->d_n_grid * sizeof(double), 1);
 	#endif
+	if(param->d_multipolyakov_order > 0)
+		enter_1d((void **) &(param->d_multipolyakov_dirs), (size_t) param->d_multipolyakov_order * sizeof(int), 1);
 
 	// geometry
 	acc_copyin(geo, sizeof(Geometry));
@@ -224,6 +253,13 @@ static void enter_shared(Geometry *geo, GParam *param, Rect_Utils *rect_aux, Mea
 				acc_attach((void **) &(meas_aux[m].lattice_aux[k]));
 			}
 		}
+
+	// buffers of the densities, slices and charge_prime (only those allocated by init_meas_utils)
+	enter_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, energy_dens), V);
+	enter_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, charge_dens), V);
+	enter_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, sums), meas_aux[0].n_sums);
+	enter_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, polyre_density), meas_aux[0].n_poly_density);
+	enter_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, polyim_density), meas_aux[0].n_poly_density);
 	}
 
 
@@ -231,6 +267,12 @@ static void exit_shared(Geometry *geo, GParam *param, Rect_Utils *rect_aux, Meas
 	{
 	long const V = param->d_volume;
 	int const Nr = param->d_N_replica_pt;
+
+	exit_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, polyim_density), meas_aux[0].n_poly_density);
+	exit_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, polyre_density), meas_aux[0].n_poly_density);
+	exit_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, sums), meas_aux[0].n_sums);
+	exit_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, charge_dens), V);
+	exit_meas_buffer(meas_aux, n_meas, offsetof(Meas_Utils, energy_dens), V);
 
 	if(meas_aux[0].lattice_aux[0] != NULL)
 		{
@@ -279,6 +321,8 @@ static void exit_shared(Geometry *geo, GParam *param, Rect_Utils *rect_aux, Meas
 	#ifdef MULTICANONICAL_MODE
 	exit_2d((void ***) &(param->d_grid), Nr, (size_t) Nr * (size_t) param->d_n_grid * sizeof(double));
 	#endif
+	if(param->d_multipolyakov_order > 0)
+		exit_1d((void **) &(param->d_multipolyakov_dirs), (size_t) param->d_multipolyakov_order * sizeof(int));
 	exit_1d((void **) &(param->d_pt_bound_cond_coeff), (size_t) Nr * sizeof(double));
 	acc_delete(param, sizeof(GParam));
 	}

@@ -225,13 +225,17 @@ static int set_multipolyakov_order(FILE *input, GParam *param)
 	}
 
 
-static int find_and_set_parameter(FILE *input, char const *name, ParamDef const *param_defs, size_t const num_params, GParam *param)
+// given[i] is set to 1 when the ordinary parameter param_defs[i] is read
+static int find_and_set_parameter(FILE *input, char const *name, ParamDef const *param_defs, size_t const num_params, int *given, GParam *param)
 	{
 	// ordinary parameters
 	for(size_t i = 0; i < num_params; i++)
 		{
 		if(strcmp(name, param_defs[i].name) == 0)
+			{
+			given[i] = 1;
 			return set_parameter(input, &param_defs[i]);
+			}
 		}
 
 	// special parameters that require custom functions
@@ -322,6 +326,9 @@ void set_defaults(GParam *const param)
 	param->d_topo_tuning_save_every = 0;
 	param->d_topo_tuning_weights_every = 1000;
 	param->d_topo_tuning_even = 1;
+
+	// simulation
+	param->d_thermal = 0;
 
 	// walltime
 	param->d_walltime = 24.0;
@@ -526,6 +533,15 @@ void readinput(char const *const in_file, GParam *const param)
 			};
 
 	size_t const num_params = sizeof(param_defs) / sizeof(param_defs[0]);
+	int given[sizeof(param_defs) / sizeof(param_defs[0])] = {0};
+
+	// ordinary parameters without a default, that must be given in the input file
+	char const *const required_params[] =
+			{
+			"size", "beta", "sample", "overrelax", "measevery", "start",
+			"saveconf_back_every", "saveconf_analysis_every", "randseed"
+			};
+	size_t const num_required = sizeof(required_params) / sizeof(required_params[0]);
 
 	#undef INT_PARAM
 	#undef UINT_PARAM
@@ -555,7 +571,7 @@ void readinput(char const *const in_file, GParam *const param)
 		REQUIRE(err == 1, "error reading the name of a parameter from input file");
 
 		// set the value of the parameter if it is recognized
-		if(find_and_set_parameter(input, str, param_defs, num_params, param))
+		if(find_and_set_parameter(input, str, param_defs, num_params, given, param))
 			continue;
 
 		// unrecognized parameter
@@ -569,6 +585,15 @@ void readinput(char const *const in_file, GParam *const param)
 	param->d_walltime *= 3600;
 
 	// Further checks
+
+	// required parameters
+	for(size_t r = 0; r < num_required; r++)
+		{
+		size_t j = 0;
+		while(j < num_params && strcmp(required_params[r], param_defs[j].name) != 0) j++;
+		REQUIRE(j < num_params, "required parameter '%s' is not a known parameter", required_params[r]);
+		REQUIRE(given[j], "parameter '%s' is required", required_params[r]);
+		}
 
 	// multilevel
 	#if NLEVELS > 1
@@ -1006,6 +1031,52 @@ void free_gparam(GParam *const param)
 	param->d_theta_profile = NULL;
 	param->d_grid = NULL;
 	param->d_grid_weight = NULL;
+	}
+
+
+int meas_energy_dens_needed(GParam const *const param)
+	{
+	return param->d_energy_density_meas == 1 || param->d_energy_slices_meas == 1;
+	}
+
+
+int meas_charge_dens_needed(GParam const *const param)
+	{
+	return param->d_charge_density_meas == 1 || param->d_charge_slices_meas == 1 || param->d_charge_p_slices_meas == 1;
+	}
+
+
+long prime_rows(GParam const *const param)
+	{
+	long n = 0;
+	for(int dir = 0; dir < STDIM; dir++) n += (long) param->d_size[dir] * prime_chunks(param, dir);
+	return n;
+	}
+
+
+// slices along direction 0 (energy_slices, charge_slices: d_size[0]), the slices along 0 for every k of
+// charge_p_slices (2 d_size[0] d_size[nu] <= 2 d_max_size^2) and the partial sums of topcharge_prime (prime_rows):
+// computed one at a time, they share the buffer
+long meas_sums_size(GParam const *const param)
+	{
+	long n = 0;
+	if(param->d_energy_slices_meas == 1 || param->d_charge_slices_meas == 1)
+		n = param->d_size[0];
+	if(param->d_charge_p_slices_meas == 1 && 2 * (long) param->d_max_size * param->d_max_size > n)
+		n = 2 * (long) param->d_max_size * param->d_max_size;
+	if(param->d_charge_prime_meas == 1 && prime_rows(param) > n)
+		n = prime_rows(param);
+	return n;
+	}
+
+
+long meas_poly_density_size(GParam const *const param)
+	{
+	long n = 0;
+	if(param->d_polyakov_density_meas == 1)
+		for(int i = 0; i < STDIM; i++)
+			if(param->d_space_vol[i] > n) n = param->d_space_vol[i];
+	return n;
 	}
 
 // print simulation parameters aux

@@ -18,6 +18,7 @@
 #include "../include/gauge_group.h"
 #include "../include/geometry.h"
 #include "../include/gparam.h"
+#include "../include/memalign.h"
 #include "../include/random.h"
 
 // Test of the data on the devices (init_device_data and copy functions): compute regions read the shared data and
@@ -684,6 +685,283 @@ static void test_measures(Gauge_Conf *GC, Geometry *geo, GParam *param, Meas_Uti
 	}
 
 
+// buffers of the measurements (meas_aux[0], shared by the other elements): allocated on the host and present on every
+// device exactly when the observables of the input need them (meas_energy_dens_needed, ...)
+static void test_meas_buffers(GParam *param, Meas_Utils *meas_aux, int const n_meas)
+	{
+	char what[STD_STRING_LENGTH];
+	Meas_Utils const *const m0 = &(meas_aux[0]);
+	double *const buf[5] = {m0->energy_dens, m0->charge_dens, m0->sums, m0->polyre_density, m0->polyim_density};
+	long const n[5] = {param->d_volume, param->d_volume, m0->n_sums, m0->n_poly_density, m0->n_poly_density};
+	int const needed[5] = {meas_energy_dens_needed(param), meas_charge_dens_needed(param), meas_sums_size(param) > 0,
+	                       meas_poly_density_size(param) > 0, meas_poly_density_size(param) > 0};
+	char const *const name[5] = {"energy_dens", "charge_dens", "sums", "polyre_density", "polyim_density"};
+
+	for(int k = 0; k < 5; k++)
+		{
+		sprintf(what, "buffer %s allocated iff needed", name[k]);
+		check((buf[k] != NULL) == needed[k], what, (double) (buf[k] != NULL), (double) needed[k]);
+		for(int m = 1; m < n_meas; m++)
+			{
+			double *const bm[5] = {meas_aux[m].energy_dens, meas_aux[m].charge_dens, meas_aux[m].sums,
+			                       meas_aux[m].polyre_density, meas_aux[m].polyim_density};
+			sprintf(what, "buffer %s shared by meas_aux[%d]", name[k], m);
+			check(bm[k] == buf[k], what, (double) (bm[k] == buf[k]), 1.0);
+			}
+		#ifdef OPENACC_MODE
+		FOR_EACH_DEVICE(d)
+			{
+			select_device(d);
+			int const present = (buf[k] != NULL) ? acc_is_present(buf[k], (size_t) n[k] * sizeof(double)) : 0;
+			sprintf(what, "device %d: buffer %s present iff needed", d, name[k]);
+			check(present == needed[k], what, (double) present, (double) needed[k]);
+			}
+		#else
+		(void) n;
+		#endif
+		}
+	sprintf(what, "n_sums = meas_sums_size");
+	check(m0->n_sums == meas_sums_size(param), what, (double) m0->n_sums, (double) meas_sums_size(param));
+	}
+
+
+// results of collect_meas, in named segments
+#define MAX_MEAS_SEGMENTS 128
+typedef struct
+	{
+	double *v;
+	long n, cap;
+	int n_seg;
+	char name[MAX_MEAS_SEGMENTS][64];
+	long begin[MAX_MEAS_SEGMENTS], len[MAX_MEAS_SEGMENTS];
+	} Meas_Results;
+
+
+static void results_add(Meas_Results *res, char const *const name, double const *const values, long const n)
+	{
+	REQUIRE(res->n_seg < MAX_MEAS_SEGMENTS && res->n + n <= res->cap, "too many results in test_host_only_meas");
+	snprintf(res->name[res->n_seg], sizeof(res->name[0]), "%s", name);
+	res->begin[res->n_seg] = res->n;
+	res->len[res->n_seg] = n;
+	memcpy(res->v + res->n, values, (size_t) n * sizeof(double));
+	res->n += n;
+	res->n_seg++;
+	}
+
+
+// buf = NaN on the host and on the device of gc (if gc_on_device): values not written by a computation stay NaN
+static void fill_nan(Gauge_Conf *gc, double *const buf, long const n)
+	{
+	for(long i = 0; i < n; i++) buf[i] = NAN;
+	#ifdef OPENACC_MODE
+	if(gc_on_device(gc))
+		{
+		#pragma acc update device(buf[0:n])
+		}
+	#else
+	(void) gc;
+	#endif
+	}
+
+
+// the observables that were computed only on the host (scalars, densities, slices, charge_prime, charge_p_slices,
+// Polyakov density) on the device or on the host (force_host_compute), with the buffers of mb; the densities alone
+// and, in 4D, fused; slices and charge_p_slices along every direction that fits in the buffer sums
+static void collect_meas(Gauge_Conf *gc, Geometry *geo, GParam *param, Meas_Utils *mb, Meas_Results *res)
+	{
+	char name[64];
+	long const V = param->d_volume;
+	double s[8 + 2 * MAX_POLY_PWR + STDIM];
+	res->n = 0;
+	res->n_seg = 0;
+
+	// scalars
+	if(param->d_multipolyakov_order > 0)
+		{
+		multipolyakov(gc, geo, param, &(s[0]), &(s[1]));
+		results_add(res, "multipolyakov re, im", s, 2);
+		}
+	polyakov_powers(gc, geo, param, 0, s, s + MAX_POLY_PWR);
+	results_add(res, "polyakov powers re, im", s, 2 * MAX_POLY_PWR);
+	action(gc, geo, param, &(s[0]), &(s[1]), &(s[2]), &(s[3]));
+	results_add(res, "action (wilson, theta, total, V_mc)", s, 4);
+	#if (STDIM == 4 && NCOLOR > 1) || (STDIM == 2 && NCOLOR == 1)
+	s[0] = topo_chi_prime(gc, geo, param);
+	results_add(res, "chi_prime", s, 1);
+	if(mb->sums != NULL && mb->n_sums >= prime_rows(param))
+		{
+		fill_nan(gc, mb->sums, mb->n_sums);
+		topcharge_prime(gc, geo, param, mb->sums, s);
+		results_add(res, "charge_prime", s, STDIM);
+		}
+	#endif
+
+	// densities (alone, then both)
+	double *const e = mb->energy_dens;
+	double *const q = mb->charge_dens;
+	if(e != NULL)
+		{
+		fill_nan(gc, e, V);
+		local_densities(gc, geo, param, e, NULL);
+		density_to_host(gc, e, V);
+		results_add(res, "energy density", e, V);
+		}
+	if(q != NULL)
+		{
+		fill_nan(gc, q, V);
+		local_densities(gc, geo, param, NULL, q);
+		density_to_host(gc, q, V);
+		results_add(res, "charge density", q, V);
+		}
+	if(e != NULL && q != NULL)
+		{
+		fill_nan(gc, e, V);
+		fill_nan(gc, q, V);
+		local_densities(gc, geo, param, e, q);
+		density_to_host(gc, e, V);
+		density_to_host(gc, q, V);
+		results_add(res, "energy density (with charge)", e, V);
+		results_add(res, "charge density (with energy)", q, V);
+		}
+
+	// slices of the last densities
+	for(int mu = 0; mu < STDIM && mb->sums != NULL; mu++)
+		{
+		if(param->d_size[mu] > mb->n_sums) continue;
+		if(e != NULL)
+			{
+			fill_nan(gc, mb->sums, mb->n_sums);
+			density_slices(gc, geo, param, mu, e, mb->sums);
+			sprintf(name, "energy slices mu=%d", mu);
+			results_add(res, name, mb->sums, param->d_size[mu]);
+			}
+		if(q != NULL)
+			{
+			fill_nan(gc, mb->sums, mb->n_sums);
+			density_slices(gc, geo, param, mu, q, mb->sums);
+			sprintf(name, "charge slices mu=%d", mu);
+			results_add(res, name, mb->sums, param->d_size[mu]);
+			}
+		}
+	for(int nu = 0; nu < STDIM && q != NULL && mb->sums != NULL; nu++)
+		{
+		long const n = 2 * (long) param->d_size[0] * param->d_size[nu];
+		if(n > mb->n_sums) continue;
+		fill_nan(gc, mb->sums, mb->n_sums);
+		topcharge_p_slices(gc, geo, param, 0, nu, q, mb->sums);
+		sprintf(name, "charge p slices mu=0 nu=%d", nu);
+		results_add(res, name, mb->sums, n);
+		}
+
+	// Polyakov density
+	for(int mu = 0; mu < STDIM && mb->polyre_density != NULL; mu++)
+		{
+		fill_nan(gc, mb->polyre_density, mb->n_poly_density);
+		fill_nan(gc, mb->polyim_density, mb->n_poly_density);
+		polyakov_density(gc, geo, param, mu, mb->polyre_density, mb->polyim_density);
+		sprintf(name, "polyakov density re mu=%d", mu);
+		results_add(res, name, mb->polyre_density, param->d_space_vol[mu]);
+		sprintf(name, "polyakov density im mu=%d", mu);
+		results_add(res, name, mb->polyim_density, param->d_space_vol[mu]);
+		}
+	}
+
+
+// largest |a - b| / (1 + |b|) of two arrays (infinity if a value is NaN) and its index
+static double max_rel_diff(double const *const a, double const *const b, long const n, long *const i_max)
+	{
+	double d_max = 0.0;
+	*i_max = 0;
+	for(long i = 0; i < n; i++)
+		{
+		double const d = (isnan(a[i]) || isnan(b[i])) ? INFINITY : fabs(a[i] - b[i]) / (1.0 + fabs(b[i]));
+		if(d > d_max)
+			{
+			d_max = d;
+			*i_max = i;
+			}
+		}
+	return d_max;
+	}
+
+
+// observables computed only on the host before, on the device against the host (force_host_compute) for every slot,
+// on the configuration read from the files and after 3 adaptive gradient-flow steps on the device; the translation
+// of the slot is made non-zero if it is zero (slices, charge_p_slices). The configurations must not be random:
+// the input reads thermalized configurations (start 2)
+static void test_host_only_meas(Gauge_Conf *GC, Geometry *geo, GParam *param, Meas_Utils *meas_aux)
+	{
+	char what[STD_STRING_LENGTH];
+	int const have_aux = (meas_aux[0].lattice_aux[0] != NULL);
+	Meas_Utils *const mb = meas_buffers(&(meas_aux[0]));
+	long const V = param->d_volume;
+
+	Meas_Results res[2];
+	for(int side = 0; side < 2; side++)
+		{
+		res[side].cap = 4 * V + 2 * STDIM * mb->n_poly_density + 3 * STDIM * mb->n_sums + 4 * STDIM + 2 * MAX_POLY_PWR + 64;
+		allocate_array_double(&(res[side].v), res[side].cap, __FILE__, __LINE__);
+		}
+
+	for(int g = 0; g < param->d_N_replica_pt; g++)
+		{
+		Gauge_Conf *gc = &(GC[g]);
+
+		long translation_saved[STDIM];
+		int all_zero = 1;
+		for(int mu = 0; mu < STDIM; mu++)
+			{
+			translation_saved[mu] = gc->translation[mu];
+			if(gc->translation[mu] % param->d_size[mu] != 0) all_zero = 0;
+			}
+		if(all_zero)
+			for(int mu = 0; mu < STDIM; mu++) gc->translation[mu] = (mu + 1) % param->d_size[mu];
+		printf("slot %d (device %d): translation", g, gc->device);
+		for(int mu = 0; mu < STDIM; mu++) printf(" %ld", gc->translation[mu] % param->d_size[mu]);
+		printf("%s\n", all_zero ? " (set by the test)" : " (from the configuration files)");
+
+		for(int pass = 0; pass < 2; pass++)
+			{
+			if(pass == 1)
+				{
+				if(!have_aux) break;
+				double t = 0.0, dt = 0.01;
+				int accepted;
+				for(int n = 0; n < 3; n++)
+					gradflow_RKstep_adaptive(gc, geo, param, &t, &dt, &accepted, &(meas_aux[0]));
+				copy_gauge_conf_to_host(gc, param, GC_LATTICE); // the host measures the same flowed configuration
+				}
+
+			for(int side = 0; side < 2; side++) // 0: device, 1: host
+				{
+				int const previous = force_host_compute(side);
+				collect_meas(gc, geo, param, mb, &(res[side]));
+				force_host_compute(previous);
+				}
+
+			for(int k = 0; k < res[0].n_seg; k++)
+				{
+				long i_max;
+				double const d = max_rel_diff(res[0].v + res[0].begin[k], res[1].v + res[1].begin[k], res[0].len[k], &i_max);
+				sprintf(what, "slot %d %s: %s", g, (pass == 0) ? "conf" : "flowed", res[0].name[k]);
+				if(res[0].len[k] > 1) sprintf(what + strlen(what), " [%ld]", i_max);
+				check(d <= 1.0e-10, what, res[0].v[res[0].begin[k] + i_max], res[1].v[res[1].begin[k] + i_max]);
+				}
+			}
+
+		// restore the configuration and the translation
+		if(have_aux)
+			{
+			restore_gauge_conf(gc, param);
+			copy_gauge_conf_to_host(gc, param, GC_LATTICE);
+			}
+		for(int mu = 0; mu < STDIM; mu++) gc->translation[mu] = translation_saved[mu];
+		}
+
+	for(int side = 0; side < 2; side++) free(res[side].v);
+	}
+
+
 void real_main(char *in_file)
 	{
 	Gauge_Conf *GC;
@@ -707,6 +985,8 @@ void real_main(char *in_file)
 	test_geometry_data(&geo, &param);
 	test_rect_data(&rect_aux, &param);
 	test_param_data(GC, &param);
+	test_meas_buffers(&param, meas_aux, n_meas);
+	test_host_only_meas(GC, &geo, &param, meas_aux); // before the tests that change the links
 	test_gauge_conf_data(GC, &param, meas_aux);
 	test_swap_sums(GC, &geo, &param, &rect_aux); // changes the links
 	test_measures(GC, &geo, &param, meas_aux);   // changes the links

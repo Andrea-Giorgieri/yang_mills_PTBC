@@ -848,7 +848,8 @@ void accept_gauge_conf(Gauge_Conf *const GC, GParam const *const param)
 	}
 
 
-// lattice = lattice_copy (all the elements of the storage), on the device holding GC if gc_on_device (queue QUEUE_DEVICE)
+// lattice = lattice_copy (all the elements of the storage), on the device holding GC if gc_on_device (queue
+// device_queue() of the calling thread)
 void restore_gauge_conf(Gauge_Conf *const GC, GParam const *const param)
 	{
 	int const dev = gc_on_device(GC);
@@ -856,7 +857,7 @@ void restore_gauge_conf(Gauge_Conf *const GC, GParam const *const param)
 
 	long const n = lattice_elems(param);
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector if(dev) present(GC[0:1]) firstprivate(n) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector if(dev) present(GC[0:1]) firstprivate(n) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -905,7 +906,7 @@ void restore_gauge_conf_rectangle(Gauge_Conf *const GC, GParam const *const para
 
 
 // accept (acc = 1) or restore (acc = 0) a configuration: on the device holding it if gc_on_device (in the queue
-// QUEUE_DEVICE), otherwise accept_gauge_conf / restore_gauge_conf on the host
+// queue of the calling thread), otherwise accept_gauge_conf / restore_gauge_conf on the host
 void accept_or_restore_gauge_conf_device(Gauge_Conf *const GC, GParam const *const param, int const acc)
 	{
 	if(!gc_on_device(GC))
@@ -923,7 +924,7 @@ void accept_or_restore_gauge_conf_device(Gauge_Conf *const GC, GParam const *con
 		swap_lattice_cold(GC);
 		#endif
 
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[0:1], param[0:1]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[0:1], param[0:1]) async(device_queue())
 		for(long s = 0; s < n; s++)
 			{
 			long const r = s % (param->d_volume);
@@ -955,7 +956,7 @@ void accept_or_restore_gauge_conf_rectangle_device(Gauge_Conf *const GC, GParam 
 	long const n = STDIM * vol_rect;
 	if(acc == 1)
 		{
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[0:1], param[0:1], rect_aux[0:1]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[0:1], param[0:1], rect_aux[0:1]) async(device_queue())
 		for(long s = 0; s < n; s++)
 			{
 			long const m = s % vol_rect;
@@ -970,7 +971,7 @@ void accept_or_restore_gauge_conf_rectangle_device(Gauge_Conf *const GC, GParam 
 		}
 	else
 		{
-		#pragma acc parallel loop gang vector present(GC[0:1], param[0:1], rect_aux[0:1]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector present(GC[0:1], param[0:1], rect_aux[0:1]) async(device_queue())
 		for(long s = 0; s < n; s++)
 			{
 			long const m = s % vol_rect;

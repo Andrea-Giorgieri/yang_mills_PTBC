@@ -100,8 +100,27 @@ size_t bytes_shared(GParam const *const param)
 	}
 
 
+size_t bytes_meas_snapshot(GParam const *const param)
+	{
+	if(!meas_snapshot_needed(param)) return 0;
+
+	size_t const lattice = (size_t) lattice_elems(param) * sizeof(GAUGE_ELEM);
+	size_t bytes = 2 * lattice;                                // lattice, lattice_copy
+	bytes += (size_t) Z_elems(param) * sizeof(double complex); // Z
+	#ifdef THETA_MODE
+	long const V = param->d_volume;
+	if(param->d_action_meas == 1)
+		bytes += bytes_2d(V * STDIM, STDIM, sizeof(GAUGE_GROUP)) + (size_t) V * sizeof(void *); // clover_array
+	#endif
+	#ifdef MULTICANONICAL_MODE
+	bytes += 4 * lattice; // own auxiliary lattices (the update uses those of the device for its charge)
+	#endif
+	return bytes;
+	}
+
+
 int assign_devices(Device_Utils *const dev, int const n_replica, int const n_available, size_t const *const free_mem,
-                   size_t const per_replica, size_t const shared, int const num_forced)
+                   size_t const per_replica, size_t const shared, size_t const meas_extra, int const num_forced)
 	{
 	dev->n_used = 0;
 	dev->n_conf = 0;
@@ -109,15 +128,18 @@ int assign_devices(Device_Utils *const dev, int const n_replica, int const n_ava
 	dev->n_available = (n_available < MAX_DEVICES) ? n_available : MAX_DEVICES;
 	dev->bytes_per_replica = per_replica;
 	dev->bytes_shared = shared;
+	dev->bytes_meas = meas_extra;
 
 	if(num_forced < 0 || num_forced > dev->n_available || num_forced > n_replica) return 2;
 
-	// maximum number of replicas that fit in each device
-	long max_slots[MAX_DEVICES];
+	// maximum number of replicas that fit in each device, as a measurement device (with the snapshot) or not
+	long max_slots[MAX_DEVICES], max_slots_meas[MAX_DEVICES];
 	for(int d = 0; d < dev->n_available; d++)
 		{
 		double const usable = DEVICE_MEMORY_FRACTION * (double) free_mem[d] - (double) DEVICE_MEMORY_OVERHEAD - (double) shared;
+		double const usable_meas = usable - (double) meas_extra;
 		max_slots[d] = (usable > 0.0) ? (long) (usable / (double) per_replica) : 0;
+		max_slots_meas[d] = (usable_meas > 0.0) ? (long) (usable_meas / (double) per_replica) : 0;
 		}
 
 	// smallest number of devices (or the forced one) such that the balanced distribution fits
@@ -128,9 +150,10 @@ int assign_devices(Device_Utils *const dev, int const n_replica, int const n_ava
 		int fits = 1;
 		for(int d = 0; d < n; d++)
 			{
-			// the remainder of n_replica / n is assigned to the first devices until it is exhausted
+			// the remainder of n_replica / n is assigned to the first devices until it is exhausted; the last device
+			// (measurement device, device_meas) also holds the snapshot
 			long const slots = n_replica / n + ((d < n_replica % n) ? 1 : 0);
-			if(slots > max_slots[d]) fits = 0;
+			if(slots > ((d == n - 1) ? max_slots_meas[d] : max_slots[d])) fits = 0;
 			}
 		if(fits)
 			{
@@ -186,12 +209,14 @@ void init_device_utils(GParam const *const param, int const n_conf)
 
 	size_t const per_replica = bytes_per_replica(param);
 	size_t const shared = bytes_shared(param);
-	int const err = assign_devices(&g_dev, n_conf, n_available, free_mem, per_replica, shared, param->d_num_gpus);
+	size_t const meas_extra = bytes_meas_snapshot(param);
+	int const err = assign_devices(&g_dev, n_conf, n_available, free_mem, per_replica, shared, meas_extra, param->d_num_gpus);
 	g_dev.on_host = on_host;
 	REQUIRE(err != 2, "invalid num_gpus = %d: must be in [0, %d] and not larger than the number of configurations %d",
 	        param->d_num_gpus, (n_available < MAX_DEVICES) ? n_available : MAX_DEVICES, n_conf);
-	REQUIRE(err != 1, "the %d configurations (%.3f GB each, plus %.3f GB per device) do not fit in the memory of %d device(s)",
-	        n_conf, (double) per_replica / 1e9, (double) shared / 1e9, n_available);
+	REQUIRE(err != 1, "the %d configurations (%.3f GB each, plus %.3f GB per device and %.3f GB on the measurement device) "
+	        "do not fit in the memory of %d device(s)",
+	        n_conf, (double) per_replica / 1e9, (double) shared / 1e9, (double) meas_extra / 1e9, n_available);
 	}
 
 
@@ -207,6 +232,8 @@ void print_device_utils(FILE *fp, Device_Utils const *const dev)
 		#endif
 	fprintf(fp, "estimated memory per replica: %.3f GB, per device (shared data): %.3f GB\n",
 	        (double) dev->bytes_per_replica / 1e9, (double) dev->bytes_shared / 1e9);
+	if(dev->bytes_meas > 0)
+		fprintf(fp, "snapshot of the measurements on device %d: %.3f GB\n", dev->id[dev->n_used - 1], (double) dev->bytes_meas / 1e9);
 	for(int d = 0; d < dev->n_used; d++)
 		{
 		fprintf(fp, "  device %d: slots %d - %d (%d replicas)\n",

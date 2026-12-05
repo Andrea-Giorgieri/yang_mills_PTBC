@@ -332,7 +332,7 @@ void compute_clovers(Gauge_Conf const *const GC,
 	int const dev = gc_on_device(GC);
 	(void) dev;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -360,7 +360,7 @@ void compute_clovers_replica(Gauge_Conf const *const GC,
 		#pragma omp parallel for num_threads(NTHREADS)
 		#endif
 		#ifdef OPENACC_MODE
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[first:n_sl], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[first:n_sl], geo[0:1], param[0:1]) async(device_queue())
 		#endif
 		for(long s = first * volume; s < (first + n_sl) * volume; s++)
 			{
@@ -392,7 +392,7 @@ void compute_clovers_replica_rect(Gauge_Conf const *const GC,
 		#pragma omp parallel for num_threads(NTHREADS)
 		#endif
 		#ifdef OPENACC_MODE
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[first:n_sl], geo[0:1], param[0:1], clover_rectangle[0:1]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[first:n_sl], geo[0:1], param[0:1], clover_rectangle[0:1]) async(device_queue())
 		#endif
 		for(long s = first * vol_rect; s < (first + n_sl) * vol_rect; s++)
 			{
@@ -943,13 +943,13 @@ void overrelaxation_with_defect(Gauge_Conf *const GC,
 
 
 // heatbath (over = 0) or overrelaxation (over = 1) of the links in direction dir of the sites s in [begin, end) of the
-// even/odd ordering, in parallel (sites of one parity), on the device holding GC if dev (queue QUEUE_DEVICE)
+// even/odd ordering, in parallel (sites of one parity), on the device holding GC if dev (queue device_queue())
 static void update_sites_parallel(Gauge_Conf *const GC, Geometry const *const geo, GParam const *const param,
                                   int const dir, long const begin, long const end, int const over, int const dev)
 	{
 	(void) dev;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -972,7 +972,7 @@ static void update_border_sites(Gauge_Conf *const GC, Geometry const *const geo,
 
 	(void) dev;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel num_gangs(1) vector_length(1) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel num_gangs(1) vector_length(1) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#pragma acc loop seq
 	#endif
 	for(long s = even_volume; s < volume; s++)
@@ -1177,7 +1177,7 @@ void update_with_trace_def(Gauge_Conf *const GC,
 
 // heatbath (over = 0) or overrelaxation (over = 1) with defect of the links in direction dir of the sites
 // sites[offset + n], 0 <= n < count (sites of one parity: independent), for all the slots; on every device one kernel
-// over its slots (queue QUEUE_DEVICE); sites is a site list present on the devices (geo->d_sip_to_si, rect_sites)
+// over its slots (queue device_queue()); sites is a site list present on the devices (geo->d_sip_to_si, rect_sites)
 static void update_replica_sites(Gauge_Conf *const GC, Geometry const *const geo, GParam const *const param,
                                  long const *const sites, long const offset, long const count, int const dir,
                                  int const over)
@@ -1194,7 +1194,7 @@ static void update_replica_sites(Gauge_Conf *const GC, Geometry const *const geo
 		#pragma omp parallel for num_threads(NTHREADS)
 		#endif
 		#ifdef OPENACC_MODE
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[first:n_sl], geo[0:1], param[0:1], sites[offset:count]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[first:n_sl], geo[0:1], param[0:1], sites[offset:count]) async(device_queue())
 		#endif
 		for(long s = first * count; s < (first + n_sl) * count; s++)
 			{
@@ -1226,7 +1226,7 @@ static void update_replica_border(Gauge_Conf *const GC, Geometry const *const ge
 		#pragma omp parallel for if(n_sl > 1) num_threads(NTHREADS)
 		#endif
 		#ifdef OPENACC_MODE
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[first:n_sl], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) present(GC[first:n_sl], geo[0:1], param[0:1]) async(device_queue())
 		#endif
 		for(long i = first; i < first + n_sl; i++)
 			{
@@ -1415,13 +1415,13 @@ void parallel_tempering_with_hierarchical_update(Gauge_Conf *const GC, Geometry 
 
 
 // cooling of the links in direction dir of the sites s in [begin, end) of the even/odd ordering, in parallel
-// (sites of one parity: independent), on the device holding GC if dev (queue QUEUE_DEVICE)
+// (sites of one parity: independent), on the device holding GC if dev (queue device_queue())
 static void cooling_sites_parallel(Gauge_Conf *const GC, Geometry const *const geo, GParam const *const param,
                                    int const dir, long const begin, long const end, int const dev)
 	{
 	(void) dev;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -1447,7 +1447,7 @@ static void cooling_border_sites(Gauge_Conf *const GC, Geometry const *const geo
 
 	(void) dev;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel num_gangs(1) vector_length(1) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel num_gangs(1) vector_length(1) if(dev) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#pragma acc loop seq
 	#endif
 	for(long s = even_volume; s < volume; s++)
@@ -1589,7 +1589,7 @@ void cooling_rnd_dir_rndeo_site(Gauge_Conf *const GC,
 // perform given number of cooling steps with given cooling type,
 // minimizing the action at theta=0
 // on the device holding GC if gc_on_device, except the sequential types LEX_SITE_LEX_DIR and LEX_DIR_LEX_SITE, which
-// run on the host (copies of the lattice to the host and back)
+// run on the host (lattice and Z copied to the host, the lattice copied back)
 void cooling(Gauge_Conf *const GC,
              Geometry const *const geo,
              GParam const *const param,
@@ -1600,7 +1600,9 @@ void cooling(Gauge_Conf *const GC,
 	int force_host_before = 0;
 	if(seq_on_host)
 		{
-		copy_gauge_conf_to_host(GC, param, GC_LATTICE);
+		// Z too: the staples read it, and on the device it changes with the translations of the parallel tempering (and
+		// a snapshot of the measurements has it only on the device); the cooling does not change it (not copied back)
+		copy_gauge_conf_to_host(GC, param, GC_LATTICE | GC_Z);
 		force_host_before = force_host_compute(1);
 		}
 
@@ -1639,7 +1641,7 @@ void cooling(Gauge_Conf *const GC,
 	int const dev = gc_on_device(GC);
 	(void) dev;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) if(dev) present(GC[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_UPD) if(dev) present(GC[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -1781,7 +1783,7 @@ static Meas_Utils *gradflow_aux(Gauge_Conf const *const GC, int const dev, Meas_
 	if(dev)
 		{
 		*helper = gauge_conf_view(GC, VIEW_FLOW);
-		return device_meas_aux();
+		return meas_aux_of(GC);
 		}
 	helper_host->lattice = meas_aux->lattice_aux[0];
 	helper_host->Z = GC->Z;
@@ -1832,7 +1834,7 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 
 	// initialize: lattice0 = GC
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], ma[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], ma[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -1846,7 +1848,7 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 
 	// now GC = lattice0 = W_0, lattice1 = uninitialized
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], helper[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], helper[0:1], ma[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -1869,7 +1871,7 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 
 	// now GC = W_1, lattice0 = W_0, lattice1 = 1/4*Z_0
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], ma[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -1893,7 +1895,7 @@ void gradflow_RKstep(Gauge_Conf *const GC,
 
 	// now GC = W_1, lattice0 = W_2, lattice1 = 8/9*Z_1-17/36*Z_0
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], helper[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], helper[0:1], ma[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -1935,7 +1937,7 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 
 	// initialize: lattice3 = GC (W_0, read by the first two stages and restored if the step is rejected)
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], ma[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], ma[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -1949,7 +1951,7 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 
 	// now GC = lattice3 = W_0, lattice0 = lattice1 = lattice2 = uninitialized
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], w0[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], w0[0:1], ma[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -1973,7 +1975,7 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 
 	// now GC = W_1, lattice3 = W_0, lattice1 = Z_0, lattice0 = lattice2 = uninitialized
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) present(GC[0:1], ma[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -2008,7 +2010,7 @@ double gradflow_RKstep_adaptive_aux(Gauge_Conf *const GC,
 	// link of GC and of lattice2; the maximum does not depend on the order)
 	double max_loc = 0.0;
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) reduction(max : max_loc) present(GC[0:1], helper[0:1], ma[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_FLOW) if(dev) reduction(max : max_loc) present(GC[0:1], helper[0:1], ma[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(max : max_loc)
@@ -2072,7 +2074,7 @@ void gradflow_RKstep_adaptive(Gauge_Conf *const GC,
 		Gauge_Conf helper_host, *helper;
 		Meas_Utils *const ma = gradflow_aux(GC, dev, meas_aux, &helper_host, &helper);
 		#ifdef OPENACC_MODE
-		#pragma acc parallel loop gang vector if(dev) present(GC[0:1], ma[0:1], param[0:1]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector if(dev) present(GC[0:1], ma[0:1], param[0:1]) async(device_queue())
 		#endif
 		#ifdef OPENMP_MODE
 		#pragma omp parallel for num_threads(NTHREADS)

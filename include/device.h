@@ -33,6 +33,7 @@ typedef struct Device_Utils
 	int n_conf;               // total number of slots (configurations)
 	size_t bytes_per_replica; // estimated memory of a replica
 	size_t bytes_shared;      // estimated memory of the data needed on every device used
+	size_t bytes_meas;        // estimated memory of the snapshot of the measurements, on the measurement device only
 	} Device_Utils;
 
 extern Device_Utils g_dev; // devices used in this run, set once by init_device_utils
@@ -44,11 +45,16 @@ size_t bytes_per_replica(GParam const *const param);
 // estimated memory (bytes) of the data needed on every device used (geometry, auxiliary lattices for measurements)
 size_t bytes_shared(GParam const *const param);
 
-// distribute n_replica slots among the devices with free memory free_mem[0..n_available-1]:
+// estimated memory (bytes) of the snapshot of the physical replica on the measurement device (lib/meas_snapshot.c),
+// 0 if meas_snapshot_needed is false
+size_t bytes_meas_snapshot(GParam const *const param);
+
+// distribute n_replica slots among the devices with free memory free_mem[0..n_available-1]; the last used device
+// (measurement device) also holds meas_extra bytes (the snapshot):
 // num_forced = 0 -> minimal number of devices, num_forced > 0 -> exactly num_forced devices
 // return 0 on success, 1 if the replicas do not fit in the memory, 2 if num_forced is not valid
 int assign_devices(Device_Utils *const dev, int const n_replica, int const n_available, size_t const *const free_mem,
-                   size_t const per_replica, size_t const shared, int const num_forced);
+                   size_t const per_replica, size_t const shared, size_t const meas_extra, int const num_forced);
 
 // set g_dev for this run with n_conf configurations (N_replica_pt for the parallel tempering programs, 1 for the
 // programs with a single configuration); queries the GPUs with OpenACC, simulated devices on CPU
@@ -74,6 +80,12 @@ static inline long device_slot_end(int const d)
 static inline long device_num_slots(void)
 	{
 	return (long) g_dev.n_conf;
+	}
+
+// device (index in g_dev) of the snapshot of the measurements: the last used device
+static inline int device_meas(void)
+	{
+	return g_dev.n_used - 1;
 	}
 
 #endif

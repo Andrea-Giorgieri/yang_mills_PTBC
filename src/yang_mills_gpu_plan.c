@@ -37,10 +37,13 @@ void real_main(char const *in_file, double const gpu_memory_gb)
 	       gpu_memory_gb, DEVICE_MEMORY_FRACTION, (double) DEVICE_MEMORY_OVERHEAD / 1e9);
 	printf("estimated memory per replica: %.3f GB\n", (double) per_replica / 1e9);
 	printf("estimated memory per GPU (shared data): %.3f GB\n", (double) shared / 1e9);
+	size_t const meas_extra = bytes_meas_snapshot(&param);
+	if(meas_extra > 0)
+		printf("estimated memory of the snapshot of the measurements (last GPU only): %.3f GB\n", (double) meas_extra / 1e9);
 	printf("maximum replicas per GPU: %ld\n\n", max_per_device);
 
 	Device_Utils dev;
-	int const err = assign_devices(&dev, param.d_N_replica_pt, MAX_DEVICES, free_mem, per_replica, shared, param.d_num_gpus);
+	int const err = assign_devices(&dev, param.d_N_replica_pt, MAX_DEVICES, free_mem, per_replica, shared, meas_extra, param.d_num_gpus);
 	if(err == 0)
 		{
 		print_device_utils(stdout, &dev);

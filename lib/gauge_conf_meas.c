@@ -158,7 +158,7 @@ void plaquette(Gauge_Conf const *const GC,
 	int const dev = gc_on_device(GC);
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : pt, ps) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : pt, ps) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : pt) reduction(+ : ps)
@@ -407,7 +407,7 @@ void clover_disc_energy(Gauge_Conf const *const GC,
 	long const n_sites = flow_order_sites(param); // flow order (link_layout.h): neighbours reused from the cache
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : res)
@@ -437,7 +437,7 @@ void clover_energy_and_topcharge(Gauge_Conf const *const GC,
 	long const n_sites = flow_order_sites(param); // flow order (link_layout.h): neighbours reused from the cache
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res_e, res_q) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res_e, res_q) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : res_e, res_q)
@@ -486,7 +486,7 @@ void local_densities(Gauge_Conf const *const GC,
 	if(e_dens != NULL && q_dens != NULL)
 		{
 		#ifdef OPENACC_MODE
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], e_dens[0:V], q_dens[0:V]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], e_dens[0:V], q_dens[0:V]) async(device_queue())
 		#endif
 		#ifdef OPENMP_MODE
 		#pragma omp parallel for num_threads(NTHREADS)
@@ -509,7 +509,7 @@ void local_densities(Gauge_Conf const *const GC,
 	if(e_dens != NULL)
 		{
 		#ifdef OPENACC_MODE
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], e_dens[0:V]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], e_dens[0:V]) async(device_queue())
 		#endif
 		#ifdef OPENMP_MODE
 		#pragma omp parallel for num_threads(NTHREADS)
@@ -524,7 +524,7 @@ void local_densities(Gauge_Conf const *const GC,
 	if(q_dens != NULL)
 		{
 		#ifdef OPENACC_MODE
-		#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], q_dens[0:V]) async(QUEUE_DEVICE)
+		#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], q_dens[0:V]) async(device_queue())
 		#endif
 		#ifdef OPENMP_MODE
 		#pragma omp parallel for num_threads(NTHREADS)
@@ -542,7 +542,7 @@ void density_to_host(Gauge_Conf const *const GC, double *const buf, long const n
 	{
 	int const dev = gc_on_device(GC);
 	#ifdef OPENACC_MODE
-	#pragma acc update self(buf[0:n]) if(dev) async(QUEUE_DEVICE)
+	#pragma acc update self(buf[0:n]) if(dev) async(device_queue())
 	#else
 	(void) buf;
 	(void) n;
@@ -567,7 +567,7 @@ void density_slices(Gauge_Conf const *const GC,
 	(void) V;
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) if(dev) present(geo[0:1], dens[0:V], sums[0:L_mu]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) if(dev) present(geo[0:1], dens[0:V], sums[0:L_mu]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -584,7 +584,7 @@ void density_slices(Gauge_Conf const *const GC,
 		}
 
 	#ifdef OPENACC_MODE
-	#pragma acc update self(sums[0:L_mu]) if(dev) async(QUEUE_DEVICE)
+	#pragma acc update self(sums[0:L_mu]) if(dev) async(device_queue())
 	#endif
 	wait_device_queue(dev);
 	}
@@ -601,7 +601,7 @@ void polyakov_density(Gauge_Conf const *const GC,
 	long const space_vol = param->d_space_vol[mu];
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], re[0:space_vol], im[0:space_vol]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], re[0:space_vol], im[0:space_vol]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -621,7 +621,7 @@ void polyakov_density(Gauge_Conf const *const GC,
 		}
 
 	#ifdef OPENACC_MODE
-	#pragma acc update self(re[0:space_vol], im[0:space_vol]) if(dev) async(QUEUE_DEVICE)
+	#pragma acc update self(re[0:space_vol], im[0:space_vol]) if(dev) async(device_queue())
 	#endif
 	wait_device_queue(dev);
 	}
@@ -644,7 +644,7 @@ void polyakov(Gauge_Conf const *const GC,
 	int const dev = gc_on_device(GC);
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : rep, imp) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : rep, imp) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : rep) reduction(+ : imp)
@@ -688,7 +688,7 @@ void multipolyakov(Gauge_Conf const *const GC,
 	int const dev = gc_on_device(GC);
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : rep, imp) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : rep, imp) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : rep) reduction(+ : imp)
@@ -835,7 +835,7 @@ double topcharge(Gauge_Conf const *const GC,
 	long const n_sites = flow_order_sites(param); // flow order (link_layout.h): neighbours reused from the cache
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : res)
@@ -872,7 +872,7 @@ void topcharge_p_slices(Gauge_Conf const *const GC,
 	(void) V;
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) if(dev) present(geo[0:1], q_dens[0:V], sums[0:2 * n_rows]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) if(dev) present(geo[0:1], q_dens[0:V], sums[0:2 * n_rows]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -900,7 +900,7 @@ void topcharge_p_slices(Gauge_Conf const *const GC,
 		}
 
 	#ifdef OPENACC_MODE
-	#pragma acc update self(sums[0:2 * n_rows]) if(dev) async(QUEUE_DEVICE)
+	#pragma acc update self(sums[0:2 * n_rows]) if(dev) async(device_queue())
 	#endif
 	wait_device_queue(dev);
 	}
@@ -919,7 +919,7 @@ void topcharge_prime(Gauge_Conf const *const GC,
 	long const n_rows = prime_rows(param);
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], sums[0:n_rows]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) if(dev) present(GC[0:1], geo[0:1], param[0:1], sums[0:n_rows]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -950,7 +950,7 @@ void topcharge_prime(Gauge_Conf const *const GC,
 		}
 
 	#ifdef OPENACC_MODE
-	#pragma acc update self(sums[0:n_rows]) if(dev) async(QUEUE_DEVICE)
+	#pragma acc update self(sums[0:n_rows]) if(dev) async(device_queue())
 	#endif
 	wait_device_queue(dev);
 
@@ -983,7 +983,7 @@ double topo_chi_prime(Gauge_Conf const *const GC,
 	long const n_sites = flow_order_sites(param); // flow order (link_layout.h): neighbours reused from the cache
 
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res, q0) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : res, q0) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : res, q0)
@@ -1075,7 +1075,7 @@ void action(Gauge_Conf const *const GC,
 		}
 	#endif
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : Sw, St) present(GC[0:1], geo[0:1], param[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+ : Sw, St) present(GC[0:1], geo[0:1], param[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+ : Sw, St)

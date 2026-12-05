@@ -54,13 +54,15 @@ gauge_group = ./include/gauge_group.h \
 
 gauge_conf = ./include/device_data.h \
             ./include/gauge_conf.h \
+            ./include/meas_snapshot.h \
             ./lib/device_data.c \
             ./lib/gauge_conf_def.c \
             ./lib/gauge_conf_meas.c \
             ./lib/gauge_conf_multilevel.c \
             ./lib/gauge_conf_upd.c \
             ./lib/gauge_conf_paral_temp.c \
-            ./lib/gauge_conf_multicanonic.c
+            ./lib/gauge_conf_multicanonic.c \
+            ./lib/meas_snapshot.c
 
 geometry = ./include/geometry.h \
            ./lib/geometry.c

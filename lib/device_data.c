@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #ifdef OPENACC_MODE
 #include <openacc.h>
 #endif
@@ -408,6 +409,10 @@ static Gauge_Conf *s_view[NUM_VIEWS];      // [kind][slot]
 static Meas_Utils *s_meas = NULL;          // meas_aux given to init_device_data (auxiliary lattices on the devices)
 static int s_force_host = 0;               // force_host_compute
 
+static Gauge_Conf const *s_snap = NULL;   // snapshot of the measurements (enter_snapshot_data), not a slot
+static Meas_Utils *s_snap_aux = NULL;     // its own auxiliary lattices, or NULL: those of its device (s_meas)
+static Gauge_Conf s_snap_view[NUM_VIEWS]; // its views
+
 
 static void init_views(Gauge_Conf const *GC)
 	{
@@ -458,11 +463,27 @@ static void free_views(void)
 	}
 
 
+Meas_Utils *meas_aux_of(Gauge_Conf const *GC)
+	{
+	if(GC == s_snap && s_snap_aux != NULL) return s_snap_aux;
+	return s_meas;
+	}
+
+
 Gauge_Conf *gauge_conf_view(Gauge_Conf const *GC, View_Kind const kind)
 	{
-	long const g = (long) (GC - s_gc_base);
-	REQUIRE(s_gc_base != NULL && g >= 0 && g < s_n_slots, "configuration without views (init_device_data not called?)");
-	Gauge_Conf *v = &(s_view[kind][g]);
+	Gauge_Conf *v;
+	if(s_snap != NULL && GC == s_snap)
+		{
+		v = &(s_snap_view[kind]);
+		}
+	else
+		{
+		long const g = (long) (GC - s_gc_base);
+		REQUIRE(s_gc_base != NULL && g >= 0 && g < s_n_slots, "configuration without views (init_device_data not called?)");
+		v = &(s_view[kind][g]);
+		}
+	Meas_Utils const *const ma = meas_aux_of(GC); // auxiliary lattices of the flow views
 
 	switch(kind)
 		{
@@ -481,13 +502,13 @@ Gauge_Conf *gauge_conf_view(Gauge_Conf const *GC, View_Kind const kind)
 			v->Z = GC->Z_copy;
 			break;
 		case VIEW_FLOW:
-			REQUIRE(s_meas != NULL && s_meas->lattice_aux[0] != NULL, "no auxiliary lattices of the measurements for the gradient flow");
-			v->lattice = s_meas->lattice_aux[0];
+			REQUIRE(ma != NULL && ma->lattice_aux[0] != NULL, "no auxiliary lattices of the measurements for the gradient flow");
+			v->lattice = ma->lattice_aux[0];
 			v->Z = GC->Z;
 			break;
 		case VIEW_FLOW_W0:
-			REQUIRE(s_meas != NULL && s_meas->lattice_aux[3] != NULL, "no auxiliary lattices of the measurements for the gradient flow");
-			v->lattice = s_meas->lattice_aux[3];
+			REQUIRE(ma != NULL && ma->lattice_aux[3] != NULL, "no auxiliary lattices of the measurements for the gradient flow");
+			v->lattice = ma->lattice_aux[3];
 			v->Z = GC->Z;
 			break;
 		default:
@@ -498,18 +519,17 @@ Gauge_Conf *gauge_conf_view(Gauge_Conf const *GC, View_Kind const kind)
 	// the same assignment on the device, with the device pointers of GC (and of the auxiliary lattices of the device)
 	select_device(GC->device);
 	int const k = (int) kind;
-	Meas_Utils const *const ma = s_meas;
 	if(k == VIEW_FLOW || k == VIEW_FLOW_W0)
 		{
 		int const a = (k == VIEW_FLOW) ? 0 : 3;
-		#pragma acc serial present(GC[0:1], v[0:1], ma[0:1]) async(QUEUE_DEVICE)
+		#pragma acc serial present(GC[0:1], v[0:1], ma[0:1]) async(device_queue())
 			{
 			v->lattice = ma->lattice_aux[a];
 			v->Z = GC->Z;
 			}
 		return v;
 		}
-	#pragma acc serial present(GC[0:1], v[0:1]) async(QUEUE_DEVICE)
+	#pragma acc serial present(GC[0:1], v[0:1]) async(device_queue())
 		{
 		if(k == VIEW_COLD)
 			{
@@ -538,6 +558,26 @@ Gauge_Conf *gauge_conf_view(Gauge_Conf const *GC, View_Kind const kind)
 // ---------------------------------------------------------------------------------------------------------------------
 // public functions
 // ---------------------------------------------------------------------------------------------------------------------
+
+// queue of the calling host thread (thread-local only with OpenACC: the CPU builds have one host thread driving the
+// compute regions, and __thread is not ISO C99)
+#ifdef OPENACC_MODE
+static __thread int t_queue = QUEUE_DEVICE;
+#else
+static int t_queue = QUEUE_DEVICE;
+#endif
+
+int device_queue(void)
+	{
+	return t_queue;
+	}
+
+
+void set_device_queue(int const q)
+	{
+	t_queue = q;
+	}
+
 
 void select_device(int const d)
 	{
@@ -597,7 +637,7 @@ int gc_on_device(Gauge_Conf const *GC)
 void wait_device_queue(int const dev)
 	{
 	#ifdef OPENACC_MODE
-	if(dev) acc_wait(QUEUE_DEVICE);
+	if(dev) acc_wait(t_queue);
 	#else
 	(void) dev;
 	#endif
@@ -610,7 +650,7 @@ void wait_all_devices(void)
 	FOR_EACH_DEVICE(d)
 		{
 		select_device(d);
-		acc_wait(QUEUE_DEVICE);
+		acc_wait(t_queue);
 		}
 	#endif
 	}
@@ -673,11 +713,126 @@ void free_device_data(Gauge_Conf *GC, Geometry *geo, GParam *param, Rect_Utils *
 	}
 
 
+void enter_snapshot_data(Gauge_Conf *snap, Meas_Utils *snap_aux, GParam const *param)
+	{
+	REQUIRE(s_gc_base != NULL, "init_device_data must be called before enter_snapshot_data");
+	s_snap = snap;
+	s_snap_aux = snap_aux;
+	memset(s_snap_view, 0, sizeof(s_snap_view));
+	for(int k = 0; k < NUM_VIEWS; k++) s_snap_view[k].device = snap->device;
+
+	#ifdef OPENACC_MODE
+	// only allocated on the device: the contents come from copy_to_snapshot
+	select_device(snap->device);
+	acc_copyin(snap, sizeof(Gauge_Conf));
+	enter_1d((void **) &(snap->lattice), lattice_bytes(param), 0);
+	enter_1d((void **) &(snap->lattice_copy), lattice_bytes(param), 0);
+	enter_1d((void **) &(snap->Z), Z_bytes(param), 0);
+	#ifdef THETA_MODE
+	long const V = param->d_volume;
+	if(snap->clover_array != NULL)
+		enter_3d((void ****) &(snap->clover_array), V, V * STDIM, (size_t) V * STDIM * STDIM * sizeof(GAUGE_GROUP), 0);
+	#endif
+	if(snap_aux != NULL)
+		{
+		acc_copyin(snap_aux, sizeof(Meas_Utils));
+		for(int k = 0; k < 4; k++)
+			enter_1d((void **) &(snap_aux->lattice_aux[k]), lattice_bytes(param), 0);
+		}
+	acc_copyin(s_snap_view, sizeof(s_snap_view)); // shallow copies: pointers assigned on the device by gauge_conf_view
+	#else
+	(void) param;
+	#endif
+	}
+
+
+void exit_snapshot_data(Gauge_Conf *snap, Meas_Utils *snap_aux, GParam const *param)
+	{
+	#ifdef OPENACC_MODE
+	select_device(snap->device);
+	acc_wait(t_queue);
+	acc_delete(s_snap_view, sizeof(s_snap_view));
+	if(snap_aux != NULL)
+		{
+		for(int k = 0; k < 4; k++)
+			exit_1d((void **) &(snap_aux->lattice_aux[k]), lattice_bytes(param));
+		acc_delete(snap_aux, sizeof(Meas_Utils));
+		}
+	#ifdef THETA_MODE
+	long const V = param->d_volume;
+	if(snap->clover_array != NULL)
+		exit_3d((void ****) &(snap->clover_array), V, V * STDIM, (size_t) V * STDIM * STDIM * sizeof(GAUGE_GROUP));
+	#endif
+	exit_1d((void **) &(snap->Z), Z_bytes(param));
+	exit_1d((void **) &(snap->lattice_copy), lattice_bytes(param));
+	exit_1d((void **) &(snap->lattice), lattice_bytes(param));
+	acc_delete(snap, sizeof(Gauge_Conf));
+	#else
+	(void) snap;
+	(void) snap_aux;
+	(void) param;
+	#endif
+	s_snap = NULL;
+	s_snap_aux = NULL;
+	}
+
+
+void copy_to_snapshot(Gauge_Conf *snap, Gauge_Conf const *src, GParam const *param)
+	{
+	size_t const lb = (size_t) lattice_elems(param) * sizeof(GAUGE_ELEM);
+	size_t const zb = (size_t) Z_elems(param) * sizeof(double complex);
+
+	snap->update_index = src->update_index;
+	snap->replica_index = src->replica_index;
+	snap->stored_topcharge = src->stored_topcharge;
+	for(int i = 0; i < STDIM; i++) snap->translation[i] = src->translation[i];
+
+	int const src_dev = gc_on_device(src);
+	int const snap_dev = gc_on_device(snap);
+	REQUIRE(src_dev == snap_dev, "the snapshot and the configuration it copies must be both on devices or both on the host");
+
+	#ifdef OPENACC_MODE
+	if(src_dev)
+		{
+		select_device(src->device);
+		acc_wait(t_queue); // kernels of this thread still writing the source
+		select_device(snap->device);
+		acc_wait(t_queue); // kernels of this thread still reading the snapshot
+		}
+	if(src_dev && !g_dev.on_host)
+		{
+		if(src->device == snap->device)
+			{
+			acc_memcpy_device(acc_deviceptr(snap->lattice), acc_deviceptr((void *) src->lattice), lb);
+			acc_memcpy_device(acc_deviceptr(snap->Z), acc_deviceptr((void *) src->Z), zb);
+			}
+		else
+			{
+			// acc_memcpy_d2d takes the host addresses of data present on the two devices
+			acc_memcpy_d2d(snap->lattice, (void *) src->lattice, lb, g_dev.id[snap->device], g_dev.id[src->device]);
+			acc_memcpy_d2d(snap->Z, (void *) src->Z, zb, g_dev.id[snap->device], g_dev.id[src->device]);
+			}
+		select_device(snap->device);
+		acc_memcpy_device(acc_deviceptr(snap->lattice_copy), acc_deviceptr(snap->lattice), lb);
+		acc_update_device(&(snap->replica_index), sizeof(int));
+		return;
+		}
+	#endif
+
+	// host data (CPU builds, host computations, or OpenACC on the host with shared memory)
+	memcpy(snap->lattice, src->lattice, lb);
+	memcpy(snap->Z, src->Z, zb);
+	memcpy(snap->lattice_copy, snap->lattice, lb);
+	}
+
+
 void copy_gauge_conf_to_host(Gauge_Conf *GC, GParam const *param, int const fields)
 	{
 	#ifdef OPENACC_MODE
 	select_device(GC->device);
-	acc_wait_all(); // the copy is synchronous: wait for the kernels in the asynchronous queues
+	// the copy is synchronous: wait for the kernels of the calling thread (the only ones acting on GC; acc_wait_all
+	// would also wait for the queue of another host thread)
+	acc_wait(t_queue);
 	update_gauge_conf(GC, param, fields, 0);
 	#else
 	(void) GC;
@@ -691,7 +846,7 @@ void copy_gauge_conf_to_device(Gauge_Conf *GC, GParam const *param, int const fi
 	{
 	#ifdef OPENACC_MODE
 	select_device(GC->device);
-	acc_wait_all();
+	acc_wait(t_queue); // as copy_gauge_conf_to_host
 	update_gauge_conf(GC, param, fields, 1);
 	#else
 	(void) GC;
@@ -711,13 +866,13 @@ void copy_gauge_conf_replica_to_host(Gauge_Conf *GC, GParam const *param, int co
 void copy_replica_index_to_device(Gauge_Conf *GC, GParam const *param)
 	{
 	#ifdef OPENACC_MODE
-	// all the compute regions run in QUEUE_DEVICE, so the copy is ordered after the kernels still reading the previous
-	// value and before the next ones; the host changes replica_index again only in the next swap, after waiting for
-	// the queues of all the devices (swap sums)
+	// Asynchronous copy, without waiting: the copy is placed in the same queue as the kernels that read replica_index,
+	// so the kernels launched before the swap read the old value, and those launched after it read the new one.
+	// The host changes replica_index only in the next swap, after waiting for the queues of all the devices.
 	for(int g = 0; g < param->d_N_replica_pt; g++)
 		{
 		select_device(GC[g].device);
-		acc_update_device_async(&(GC[g].replica_index), sizeof(int), QUEUE_DEVICE);
+		acc_update_device_async(&(GC[g].replica_index), sizeof(int), t_queue);
 		}
 	#else
 	(void) GC;
@@ -750,7 +905,7 @@ void free_double_on_devices(double *a, long const n)
 		select_device(d);
 		if(acc_is_present(a, (size_t) n * sizeof(double)))
 			{
-			acc_wait_all();
+			acc_wait(t_queue); // the kernels of the calling thread that may still use a
 			acc_delete(a, (size_t) n * sizeof(double));
 			}
 		}
@@ -767,7 +922,7 @@ void copy_topo_grid_to_device(GParam *param)
 	FOR_EACH_DEVICE(d)
 		{
 		select_device(d);
-		acc_wait_all();
+		acc_wait(t_queue); // the update kernels (calling thread) that may still read the grid
 		update_2d((void **) param->d_grid, (size_t) param->d_N_replica_pt * (size_t) param->d_n_grid * sizeof(double), 1);
 		}
 	#else
@@ -791,7 +946,7 @@ void swap_lattice_cold(Gauge_Conf *GC)
 		if(acc_is_present(GC, sizeof(Gauge_Conf)))
 			{
 			// in the queue of the device: ordered with the kernels using the cold lattices
-			#pragma acc serial present(GC[0:1]) async(QUEUE_DEVICE)
+			#pragma acc serial present(GC[0:1]) async(device_queue())
 				{
 				GAUGE_ELEM *tmp = GC->lattice_cold;
 				GC->lattice_cold = GC->lattice_copy_cold;

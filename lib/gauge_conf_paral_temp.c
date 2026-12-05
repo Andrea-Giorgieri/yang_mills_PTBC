@@ -34,7 +34,7 @@ void swap_plaquette_sums(Gauge_Conf const *const GC, Geometry const *const geo, 
 
 	// reduction on the host scalars: queue of the device (after the update), then wait in this function
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+:p1, p2) present(GC[0:1], geo[0:1], param[0:1], swap_rectangle[0:1]) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector vector_length(ACC_VL_MEAS) if(dev) reduction(+:p1, p2) present(GC[0:1], geo[0:1], param[0:1], swap_rectangle[0:1]) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS) reduction(+:p1, p2)
@@ -108,7 +108,7 @@ static void swap_plaquette_sums_replica(Gauge_Conf const *const GC, Geometry con
 			if(n_q == 0) continue;
 
 			// one gang per chunk, the vector lanes of the gang reduce its sites
-			#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) present(GC[first:n_sl], geo[0:1], param[0:1], swap_rectangle[0:1], part[2 * q_begin : 2 * n_q]) async(QUEUE_DEVICE)
+			#pragma acc parallel loop gang vector_length(ACC_VL_MEAS) present(GC[first:n_sl], geo[0:1], param[0:1], swap_rectangle[0:1], part[2 * q_begin : 2 * n_q]) async(device_queue())
 			for(long q = q_begin; q < q_begin + n_q; q++)
 				{
 				long const g = q / n_chunk;
@@ -135,13 +135,13 @@ static void swap_plaquette_sums_replica(Gauge_Conf const *const GC, Geometry con
 				part[2 * q + 1] = p2;
 				}
 
-			#pragma acc update self(part[2 * q_begin : 2 * n_q]) async(QUEUE_DEVICE)
+			#pragma acc update self(part[2 * q_begin : 2 * n_q]) async(device_queue())
 			}
 
 		FOR_EACH_DEVICE(d)
 			{
 			select_device(d);
-			wait_device_queue(QUEUE_DEVICE);
+			wait_device_queue(1); // queue of the calling thread on device d
 			}
 
 		for(int g = 0; g < Nr; g++)
@@ -351,7 +351,7 @@ void conf_translation(Gauge_Conf *const GC, Geometry const *const geo, GParam co
 	// translation in direction +dir, including the Z factors and cold lattice (read from the auxiliary copies, equal
 	// to the accepted configuration): site r = site nnm(r, dir) of the copy
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], geo[0:1], param[0:1]) firstprivate(dir, n_lat, n_lat_all, n_Z) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector if(dev) present(GC[0:1], geo[0:1], param[0:1]) firstprivate(dir, n_lat, n_lat_all, n_Z) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)
@@ -384,7 +384,7 @@ void conf_translation(Gauge_Conf *const GC, Geometry const *const geo, GParam co
 
 	// update the auxiliary confs: lattice_copy = lattice, Z_copy = Z
 	#ifdef OPENACC_MODE
-	#pragma acc parallel loop gang vector if(dev) present(GC[0:1]) firstprivate(n_lat, n_Z) async(QUEUE_DEVICE)
+	#pragma acc parallel loop gang vector if(dev) present(GC[0:1]) firstprivate(n_lat, n_Z) async(device_queue())
 	#endif
 	#ifdef OPENMP_MODE
 	#pragma omp parallel for num_threads(NTHREADS)

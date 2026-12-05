@@ -15,6 +15,7 @@
 #include "../include/gauge_conf.h"
 #include "../include/geometry.h"
 #include "../include/gparam.h"
+#include "../include/meas_snapshot.h"
 #include "../include/random.h"
 #include "../include/timing.h"
 
@@ -77,6 +78,9 @@ void real_main(char const *in_file)
 	// copy shared data and configurations to the devices
 	init_device_data(GC, &geo, &param, &rect_aux, meas_aux, num_meas_utils_replica(&param));
 
+	// snapshot of the physical replica for the measurements (meas_async)
+	init_meas_snapshot(&param);
+
 	stop_timer(&(timers.init_timer));
 
 	// if number of MC updates is set to 0, perform measures on initialized configuration
@@ -84,7 +88,7 @@ void real_main(char const *in_file)
 		{
 		start_timer(&(timers.step_timer));
 		start_timer(&(timers.meas_timer));
-		perform_measures_localobs(&(GC[acc_counters.replica_to_gc[0]]), &geo, &param, &(meas_aux[0]));
+		measure_physical_replica(&(GC[acc_counters.replica_to_gc[0]]), &geo, &param, &(meas_aux[0]));
 		#ifdef REPLICA_MEAS_MODE
 		for(int i = 1; i < param.d_N_replica_pt; i++)
 			{
@@ -111,7 +115,7 @@ void real_main(char const *in_file)
 		if(GC[0].update_index % param.d_measevery == 0 && GC[0].update_index >= param.d_thermal)
 			{
 			start_timer(&(timers.meas_timer));
-			perform_measures_localobs(&(GC[acc_counters.replica_to_gc[0]]), &geo, &param, &(meas_aux[0]));
+			measure_physical_replica(&(GC[acc_counters.replica_to_gc[0]]), &geo, &param, &(meas_aux[0]));
 			#ifdef REPLICA_MEAS_MODE
 			for(int i = 1; i < param.d_N_replica_pt; i++)
 				{
@@ -201,7 +205,8 @@ void real_main(char const *in_file)
 	// print acceptances of parallel tempering
 	print_acceptances(&acc_counters, &param);
 
-	// free device copies
+	// free the snapshot of the measurements and the device copies
+	free_meas_snapshot(&param);
 	free_device_data(GC, &geo, &param, &rect_aux, meas_aux, num_meas_utils_replica(&param));
 
 	// free gauge configurations

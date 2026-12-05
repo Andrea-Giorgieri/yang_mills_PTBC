@@ -356,6 +356,7 @@ void set_defaults(GParam *const param)
 	param->d_multipolyakov_order = 0;
 	param->d_multipolyakov_dirs = NULL;
 	param->d_meas_effective_charge = 0;
+	param->d_meas_async = 0;
 
 	// filenames
 	strcpy(param->d_conf_file, "");
@@ -464,6 +465,7 @@ void readinput(char const *const in_file, GParam *const param)
 			INT_PARAM("charge_slices_meas", d_charge_slices_meas, param_bool_int),
 			INT_PARAM("charge_p_slices_meas", d_charge_p_slices_meas, param_bool_int),
 			INT_PARAM("meas_effective_charge", d_meas_effective_charge, param_bool_int),
+			INT_PARAM("meas_async", d_meas_async, param_bool_int),
 
 			// cooling
 			STRING_PARAM("cooling_type", d_cooling_type_str, param_any_string),
@@ -1079,6 +1081,17 @@ long meas_poly_density_size(GParam const *const param)
 	return n;
 	}
 
+
+int meas_snapshot_needed(GParam const *const param)
+	{
+	#ifdef REPLICA_MEAS_MODE
+	(void) param;
+	return 0; // debug mode: every replica is measured in place
+	#else
+	return param->d_meas_async == 1 && (param->d_agf_num_meas > 0 || param->d_gf_num_meas > 0 || param->d_coolrepeat > 0);
+	#endif
+	}
+
 // print simulation parameters aux
 
 void print_configuration_parameters(FILE *fp)
@@ -1194,6 +1207,7 @@ void print_simul_parameters(FILE *fp, GParam const *const param)
 	for(i = 0; i < param->d_multipolyakov_order; i++) fprintf(fp, "%d ", param->d_multipolyakov_dirs[i]);
 	fprintf(fp, "\n");
 	fprintf(fp, "meas_effective_charge: %d\n", param->d_meas_effective_charge);
+	fprintf(fp, "meas_async:            %d (snapshot %s)\n", param->d_meas_async, meas_snapshot_needed(param) ? "used" : "not used");
 	fprintf(fp, "\n");
 
 	fprintf(fp, "start:                   %d\n", param->d_start);
@@ -1590,6 +1604,7 @@ void print_template_simul_parameters(FILE *fp)
 	fprintf(fp, "\n");
 	fprintf(fp, "multipolyakov_order   0  # n  mu_1 mu_2 ... mu_n\n");
 	fprintf(fp, "meas_effective_charge 0  # if 1, eventual x-dependence of theta-term moved in definition of Q\n");
+	fprintf(fp, "meas_async            0  # if 1, measurements with smoothing on a copy of the physical replica\n");
 	fprintf(fp, "\n");
 	}
 

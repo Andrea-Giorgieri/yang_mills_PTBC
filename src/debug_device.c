@@ -22,7 +22,7 @@ static int check_case(char const *name, int n_replica, int n_available, size_t m
 	for(int d = 0; d < MAX_DEVICES; d++) free_mem[d] = mem_gb * GB;
 
 	Device_Utils dev;
-	int const err = assign_devices(&dev, n_replica, n_available, free_mem, per_replica, shared, num_forced);
+	int const err = assign_devices(&dev, n_replica, n_available, free_mem, per_replica, shared, 0, num_forced);
 
 	int ok = (err == expected_err);
 	if(ok && err == 0)

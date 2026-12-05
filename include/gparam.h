@@ -134,6 +134,7 @@ typedef struct GParam
 	int d_multipolyakov_order;
 	int *d_multipolyakov_dirs;
 	int d_meas_effective_charge;
+	int d_meas_async; // 1: measurements with smoothing on a snapshot of the physical replica (meas_snapshot_needed)
 
 	// for cooling in measures
 	char d_cooling_type_str[STD_STRING_LENGTH];
@@ -274,6 +275,11 @@ long meas_sums_size(GParam const *const param);
 
 // number of elements of each buffer of polyakov_density_meas (max over mu of d_space_vol[mu]), 0 if not needed
 long meas_poly_density_size(GParam const *const param);
+
+// 1 if the measurements of the physical replica run on a snapshot (lib/meas_snapshot.c): meas_async 1 and some
+// smoothing (adaptive or fixed gradient flow, cooling), without REPLICA_MEAS_MODE; also decides the memory of the
+// snapshot in the estimate of the devices
+int meas_snapshot_needed(GParam const *const param);
 
 // sites per partial sum of topcharge_prime (one gang of the device per partial sum)
 #define PRIME_SUM_CHUNK 128

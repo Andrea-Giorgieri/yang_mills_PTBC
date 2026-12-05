@@ -15,6 +15,7 @@
 #include "../include/gauge_conf.h"
 #include "../include/geometry.h"
 #include "../include/gparam.h"
+#include "../include/meas_snapshot.h"
 #include "../include/random.h"
 #include "../include/timing.h"
 
@@ -61,6 +62,9 @@ void real_main(char const *in_file)
 	init_device_utils(&param, 1);
 	init_device_data(&GC, &geo, &param, NULL, &meas_aux, 1);
 
+	// snapshot of the configuration for the measurements (meas_async)
+	init_meas_snapshot(&param);
+
 	stop_timer(&(timers.init_timer));
 
 	// if number of MC updates is set to 0, perform measures on initialized configuration
@@ -68,7 +72,7 @@ void real_main(char const *in_file)
 		{
 		start_timer(&(timers.step_timer));
 		start_timer(&(timers.meas_timer));
-		perform_measures_localobs(&GC, &geo, &param, &meas_aux);
+		measure_physical_replica(&GC, &geo, &param, &meas_aux);
 		stop_timer(&(timers.meas_timer));
 		stop_timer(&(timers.step_timer));
 		}
@@ -93,7 +97,7 @@ void real_main(char const *in_file)
 		if(GC.update_index % param.d_measevery == 0 && GC.update_index >= param.d_thermal)
 			{
 			start_timer(&(timers.meas_timer));
-			perform_measures_localobs(&GC, &geo, &param, &meas_aux);
+			measure_physical_replica(&GC, &geo, &param, &meas_aux);
 			stop_timer(&(timers.meas_timer));
 			}
 
@@ -136,8 +140,9 @@ void real_main(char const *in_file)
 	// Monte Carlo end
 	stop_timer(&(timers.prog_timer));
 
-	// configuration back to the host, free device copies
+	// configuration back to the host, free the snapshot of the measurements and the device copies
 	copy_gauge_conf_to_host(&GC, &param, GC_LATTICE | GC_Z);
+	free_meas_snapshot(&param);
 	free_device_data(&GC, &geo, &param, NULL, &meas_aux, 1);
 
 	// free meas utils
